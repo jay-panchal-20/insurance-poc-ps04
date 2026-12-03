@@ -1,0 +1,6 @@
+There are three things I want you to be aware of.
+1. Vehicle API schema: The script expects fields corresponding to vin, make, model, a year field, and a fuel-type field. It supports several common names for year and fuel. If your API returns different names, the field-resolution check will identify them.
+2. VIN matching: Vehicle API records with missing or blank VINs will be quarantined by DQ. Their corresponding Policy Admin records still contain valid VINs, so their vehicle lookup may resolve to the unknown vehicle key in Silver. That is expected for this test.
+3. Same-day output files: Your existing filenames use the date only. Running the generator again on the same day overwrites that day's CSV and JSON. Be careful if those files have already been ingested into Bronze.
+
+

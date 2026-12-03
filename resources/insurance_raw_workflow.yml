@@ -1,0 +1,25 @@
+
+resources:
+  jobs:
+    insurance_raw_ingestion:
+      name: insurance-raw-ingestion-${bundle.target}
+
+      tasks:
+        - task_key: eventhub_to_raw
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - raw
+
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

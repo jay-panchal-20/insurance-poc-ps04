@@ -1,0 +1,171 @@
+{
+  "config_version": "1.0",
+  "source": {
+    "name": "telematics",
+    "table": "insurance_catalog.bronze.bronze_telematics",
+    "source_type": "STREAMING",
+    "business_key": "event_id"
+  },
+  "processing": {
+    "mode": "STREAMING_APPEND",
+    "deduplication": {
+      "enabled": true,
+      "key_columns": ["event_id"]
+    },
+    "preserve_source_columns": true,
+    "preserve_bronze_metadata": true
+  },
+  "streaming": {
+    "checkpoint_path": "abfss://raw@ps04storageaccount.dfs.core.windows.net/_system/checkpoints/silver_telematics/",
+    "trigger_available_now": true,
+    "transaction_app_id": "insurance_silver_telematics"
+  },
+  "data_quality": {
+    "enabled": true,
+    "critical_failure_action": "QUARANTINE",
+    "warning_failure_action": "RETAIN_WITH_WARNING",
+    "rules": [
+      {
+        "rule_id": "EVENT_ID_REQUIRED",
+        "description": "Event ID must not be null",
+        "column": "event_id",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "EVENT_ID_NOT_BLANK",
+        "description": "Event ID must not be blank",
+        "column": "event_id",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "VEHICLE_VIN_REQUIRED",
+        "description": "Vehicle VIN must not be null",
+        "column": "vehicle_vin",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "VEHICLE_VIN_NOT_BLANK",
+        "description": "Vehicle VIN must not be blank",
+        "column": "vehicle_vin",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "EVENT_TIMESTAMP_REQUIRED",
+        "description": "Event timestamp must not be null",
+        "column": "ts",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "SPEED_NON_NEGATIVE",
+        "description": "Vehicle speed cannot be negative",
+        "column": "speed_kmh",
+        "rule_type": "NON_NEGATIVE",
+        "severity": "CRITICAL",
+        "enabled": true
+      }
+    ],
+    "referential_integrity": {
+      "enabled": true,
+      "failure_action": "QUARANTINE",
+      "rules": [
+        {
+          "rule_id": "TELEMATICS_VEHICLE_VIN_FK_EXISTS",
+          "description": "Vehicle VIN must exist in the current vehicle dimension",
+          "child_column": "vehicle_vin",
+          "parent_table": "insurance_catalog.silver.dim_vehicle",
+          "parent_column": "vin",
+          "parent_filter": {
+            "column": "is_current",
+            "operator": "EQUALS",
+            "value": true
+          },
+          "comparison": "TRIM_STRING",
+          "severity": "CRITICAL",
+          "enabled": true,
+          "null_or_blank_action": "QUARANTINE"
+        }
+      ]
+    }
+  },
+  "quarantine": {
+    "enabled": true,
+    "table": "insurance_catalog.quarantine.telematics",
+    "include_failed_rules": true,
+    "include_source_record": true
+  },
+  "audit": {
+    "enabled": true,
+    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
+    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+  },
+  "metadata": {
+    "source_file_column": null,
+    "ingestion_timestamp_column": "raw_ingestion_timestamp"
+  },
+  "targets": [
+    {
+      "name": "fact_telematics",
+      "type": "FACT",
+      "grain": "ONE_ROW_PER_EVENT",
+      "business_key": ["event_id"],
+      "load_strategy": "APPEND",
+      "dimension_lookups": [
+        {
+          "name": "vehicle",
+          "source_column": "vehicle_vin",
+          "dimension_table": "insurance_catalog.silver.dim_vehicle",
+          "dimension_business_key": "vin",
+          "surrogate_key": "vehicle_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "vehicle_sk"
+        }
+      ],
+      "date_lookups": [
+        {
+          "name": "event_date",
+          "source_column": "event_timestamp",
+          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_business_key": "full_date",
+          "surrogate_key": "date_sk",
+          "fact_column": "event_date_sk",
+          "unknown_member_key": -1
+        }
+      ],
+      "measures": {
+        "speed_kmh": {
+          "source_column": "speed_kmh",
+          "data_type": "DOUBLE"
+        }
+      },
+      "attributes": {
+        "vehicle_vin": {
+          "source_column": "vehicle_vin",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "metadata_columns": [
+        "event_id",
+        "eventhub_enqueued_time",
+        "eventhub_partition",
+        "eventhub_offset",
+        "raw_ingestion_timestamp",
+        "bronze_ingestion_timestamp"
+      ],
+      "audit_columns": {
+        "created_at": "silver_ingestion_timestamp"
+      }
+    }
+  ]
+}

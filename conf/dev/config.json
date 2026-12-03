@@ -1,0 +1,27 @@
+
+{
+  "environment": "dev",
+
+  "catalog": "insurance_catalog",
+
+  "schemas": {
+    "bronze": "bronze",
+    "silver": "silver",
+    "gold": "gold"
+  },
+
+  "storage": {
+    "account_name": "ps04storageaccount",
+
+    "containers": {
+      "raw": "raw",
+      "bronze": "bronze"
+    },
+
+    "paths": {
+      "raw": "abfss://raw@ps04storageaccount.dfs.core.windows.net/",
+      "bronze": "abfss://bronze@ps04storageaccount.dfs.core.windows.net/",
+      "checkpoints": "abfss://raw@ps04storageaccount.dfs.core.windows.net/_checkpoints/"
+    }
+  }
+}

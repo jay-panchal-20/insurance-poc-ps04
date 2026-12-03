@@ -1,0 +1,43 @@
+
+bundle:
+  name: insurance_lakehouse
+
+artifacts:
+  default:
+    type: whl
+    build: python -m pip wheel . --no-deps --wheel-dir dist
+    path: .
+
+include:
+  - resources/insurance_api_workflow.yml
+  - resources/insurance_batch_workflow.yml
+  - resources/insurance_cdc_workflow.yml
+  - resources/insurance_telematics_workflow.yml
+  - resources/insurance_gold_workflow.yml
+
+variables:
+  catalog:
+    description: Unity Catalog name
+    default: insurance_catalog
+
+  bronze_schema:
+    description: Bronze layer schema
+    default: bronze
+
+  silver_schema:
+    description: Silver layer schema
+    default: silver
+
+  gold_schema:
+    description: Gold layer schema
+    default: gold
+
+targets:
+  dev:
+    default: true
+    mode: development
+
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+      host: https://adb-7405610750325122.2.azuredatabricks.net
+      profile: adb-7405610750325122

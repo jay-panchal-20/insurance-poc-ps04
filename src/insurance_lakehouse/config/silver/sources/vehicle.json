@@ -1,0 +1,161 @@
+{
+  "config_version": "1.0",
+  "source": {
+    "name": "vehicle",
+    "table": "insurance_catalog.bronze.bronze_vehicle",
+    "source_type": "BATCH_SNAPSHOT",
+    "business_key": "vin"
+  },
+  "processing": {
+    "mode": "INCREMENTAL",
+    "deduplication": {
+      "enabled": false,
+      "key_columns": []
+    },
+    "preserve_source_columns": true,
+    "preserve_bronze_metadata": true
+  },
+  "data_quality": {
+    "enabled": true,
+    "critical_failure_action": "QUARANTINE",
+    "warning_failure_action": "RETAIN_WITH_WARNING",
+    "rules": [
+      {
+        "rule_id": "VIN_REQUIRED",
+        "description": "Vehicle VIN must not be null",
+        "column": "vin",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "VIN_NOT_BLANK",
+        "description": "Vehicle VIN must not be empty or blank",
+        "column": "vin",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "MAKE_REQUIRED",
+        "description": "Vehicle make must not be empty",
+        "column": "make",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "MODEL_REQUIRED",
+        "description": "Vehicle model must not be empty",
+        "column": "model",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "VEHICLE_YEAR_MINIMUM",
+        "description": "Vehicle year must be at least 1886",
+        "column": "year",
+        "rule_type": "MIN_VALUE",
+        "parameters": {
+          "value": 1886
+        },
+        "severity": "WARNING",
+        "enabled": true
+      },
+      {
+        "rule_id": "FUEL_TYPE_VALID",
+        "description": "Fuel type must be a recognized value",
+        "column": "fuel",
+        "rule_type": "IN_SET",
+        "parameters": {
+          "allowed_values": [
+            "petrol",
+            "diesel",
+            "electric",
+            "hybrid"
+          ]
+        },
+        "severity": "WARNING",
+        "enabled": true
+      }
+    ]
+  },
+  "quarantine": {
+    "enabled": true,
+    "table": "insurance_catalog.quarantine.vehicle",
+    "include_failed_rules": true,
+    "include_source_record": true
+  },
+  "audit": {
+    "enabled": true,
+    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
+    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+  },
+  "metadata": {
+    "source_file_column": "bronze_source_file",
+    "ingestion_timestamp_column": "bronze_ingestion_timestamp"
+  },
+  "targets": [
+    {
+      "name": "dim_vehicle",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "vin"
+      ],
+      "surrogate_key": "vehicle_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "color": {
+          "source_column": "color",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "fuel": {
+          "source_column": "fuel",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "license_plate": {
+          "source_column": "licensePlate",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "make": {
+          "source_column": "make",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "model": {
+          "source_column": "model",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "vehicle_type": {
+          "source_column": "type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "year": {
+          "source_column": "year",
+          "transform": "CAST_INT",
+          "data_type": "INT"
+        }
+      },
+      "scd2_tracked_columns": [
+        "color",
+        "fuel",
+        "license_plate",
+        "make",
+        "model",
+        "vehicle_type",
+        "year"
+      ],
+      "type1_columns": []
+    }
+  ]
+}

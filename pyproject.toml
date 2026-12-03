@@ -1,0 +1,37 @@
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "insurance-lakehouse"
+version = "0.1.0"
+description = "Configuration-driven Databricks Insurance Lakehouse"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0"
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[project.scripts]
+main = "insurance_lakehouse.main:main"
+
+[tool.setuptools.package-data]
+insurance_lakehouse = [
+    "config/*.json",
+    "config/silver/sources/*.json",
+    "config/gold/*.json",
+    "config/gold/kpis/*.json",
+    "schemas/*.json",
+    "ingestion/config/*.json",
+    "gold/sql/*.sql"
+]

@@ -1,0 +1,50 @@
+
+resources:
+  jobs:
+    insurance_cdc_workflow:
+      name: insurance-cdc-workflow-${bundle.target}
+
+      tasks:
+        - task_key: cdc_eventhub_to_raw
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - raw_cdc
+          environment_key: default
+
+        - task_key: cdc_raw_to_bronze
+          depends_on:
+            - task_key: cdc_eventhub_to_raw
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - cdc
+          environment_key: default
+
+        - task_key: cdc_bronze_to_silver
+          depends_on:
+            - task_key: cdc_raw_to_bronze
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - silver_cdc
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

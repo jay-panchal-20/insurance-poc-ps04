@@ -1,0 +1,304 @@
+
+import argparse
+
+from pyspark.sql import SparkSession
+
+from insurance_lakehouse.common.config_loader import load_config
+from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.exceptions import ConfigurationError
+
+from insurance_lakehouse.gold.gold_orchestrator import (
+    run_gold_processing,
+)
+
+from insurance_lakehouse.ingestion.batch_orchestrator import (
+    run_batch_ingestion,
+    run_api_ingestion,
+)
+
+from insurance_lakehouse.ingestion.raw_eventhub_ingestion import (
+    run_raw_eventhub_ingestion,
+    run_raw_cdc_ingestion,
+    run_raw_telematics_ingestion,
+)
+
+from insurance_lakehouse.ingestion.streaming_orchestrator import (
+    run_streaming_bronze_ingestion,
+    run_cdc_bronze_ingestion,
+    run_telematics_bronze_ingestion,
+)
+
+from insurance_lakehouse.silver.silver_orchestrator import (
+    run_silver_processing,
+    run_silver_source_processing
+)
+
+from insurance_lakehouse.silver.cdc.orchestrator import (
+    run_silver_cdc_processing
+)
+
+from insurance_lakehouse.silver.streaming.telematics_processor import (
+    run_silver_telematics_streaming
+)
+
+
+def main():
+
+    # --------------------------------------------------
+    # 1. Application arguments
+    # --------------------------------------------------
+
+    parser = argparse.ArgumentParser(
+        description="Insurance Lakehouse Application"
+    )
+
+    parser.add_argument(
+        "--environment",
+        default="dev",
+        choices=["dev", "test", "prod"],
+        help="Execution environment"
+    )
+
+    parser.add_argument(
+        "--process",
+        default="batch",
+        choices=[
+            "api",
+            "batch",
+            "raw",
+            "streaming",
+            "silver_snapshot",
+            "silver_cdc",
+            "silver_streaming",
+            "silver_api",
+            "silver_batch",
+            "raw_cdc",
+            "raw_telematics",
+            "cdc",
+            "telematics",
+            "gold",
+        ],
+        help="Process to execute"
+    )
+
+    args = parser.parse_args()
+
+    logger = get_logger("insurance_lakehouse")
+
+    try:
+
+        logger.info("========================================")
+        logger.info("INSURANCE LAKEHOUSE APPLICATION STARTED")
+        logger.info("========================================")
+
+        # --------------------------------------------------
+        # 2. Load configuration
+        # --------------------------------------------------
+
+        config = load_config(args.environment)
+
+        logger.info(
+            "Environment: %s",
+            config["environment"]
+        )
+
+        logger.info(
+            "Catalog: %s",
+            config["catalog"]
+        )
+
+        logger.info(
+            "Process: %s",
+            args.process
+        )
+
+        logger.info("Configuration loaded successfully")
+
+        # --------------------------------------------------
+        # 3. Initialize Spark
+        # --------------------------------------------------
+
+        spark = (
+            SparkSession.builder
+            .appName(
+                f"Insurance-Lakehouse-{args.process.title()}"
+            )
+            .getOrCreate()
+        )
+
+        logger.info("Spark session initialized")
+
+        # --------------------------------------------------
+        # 4. Execute selected process
+        # --------------------------------------------------
+
+        if args.process == "api":
+
+            logger.info("Executing Vehicle API ingestion")
+
+            run_api_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "batch":
+
+            logger.info("Executing Policy Batch ingestion")
+
+            run_batch_ingestion(
+                spark=spark,
+                config=config
+            )
+       
+
+        elif args.process == "raw_cdc":
+
+            logger.info("Executing CDC Event Hub to Raw ingestion")
+
+            run_raw_cdc_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "raw_telematics":
+
+            logger.info("Executing Telematics Event Hub to Raw ingestion")
+
+            run_raw_telematics_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "raw":
+
+            logger.info("Executing combined Event Hub to Raw ingestion")
+
+            run_raw_eventhub_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "cdc":
+
+            logger.info("Executing Raw CDC to Bronze processing")
+
+            run_cdc_bronze_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "telematics":
+
+            logger.info("Executing Raw Telematics to Bronze processing")
+
+            run_telematics_bronze_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "streaming":
+
+            logger.info("Executing combined CDC + Telematics Bronze processing")
+
+            run_streaming_bronze_ingestion(
+                spark=spark,
+                config=config
+            )
+
+        elif args.process == "silver_api":
+
+            logger.info("Executing Silver Vehicle Processing")
+
+            result = run_silver_source_processing(
+                spark=spark,
+                source_name="vehicle",
+            )
+
+            logger.info(
+                "Silver API processing result: %s",
+                result
+            )
+
+        elif args.process == "silver_batch":
+
+            logger.info("Executing Silver Policy Admin Processing")
+
+            result = run_silver_source_processing(
+                spark=spark,
+                source_name="policy_admin",
+            )
+
+            logger.info(
+                "Silver Batch processing result: %s",
+                result
+            )
+
+        elif args.process == "silver_snapshot":
+
+            logger.info(
+                "Executing Silver Snapshot Processing "
+                "(Policy Admin + Vehicle)"
+            )
+
+            run_silver_processing(
+                spark=spark
+            )
+
+        elif args.process == "silver_cdc":
+
+            logger.info(
+                "Executing Silver CDC Processing "
+                "(Claim + Premium Payment)"
+            )
+
+            run_silver_cdc_processing(
+                spark=spark
+            )
+
+        elif args.process == "silver_streaming":
+
+            logger.info(
+                "Executing Silver Telematics Streaming Processing"
+            )
+
+            run_silver_telematics_streaming(
+                spark=spark
+            )
+        elif args.process == "gold":
+
+            logger.info("Executing Gold Layer Processing")
+
+            result = run_gold_processing(
+                spark=spark
+            )
+
+            logger.info(
+                "Gold processing result: %s",
+                result
+            )
+
+        logger.info(
+            "Selected process completed successfully"
+        )
+
+        logger.info("========================================")
+        logger.info("APPLICATION COMPLETED")
+        logger.info("========================================")
+
+    except ConfigurationError:
+
+        logger.exception(
+            "Application configuration failed"
+        )
+        raise
+
+    except Exception:
+
+        logger.exception(
+            "Insurance Lakehouse execution failed"
+        )
+        raise
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,37 @@
+
+resources:
+  jobs:
+    insurance_batch_workflow:
+      name: insurance-batch-workflow-${bundle.target}
+
+      tasks:
+        - task_key: policy_bronze_ingestion
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - batch
+          environment_key: default
+
+        - task_key: policy_silver_processing
+          depends_on:
+            - task_key: policy_bronze_ingestion
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - silver_batch
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

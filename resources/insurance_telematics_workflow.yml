@@ -1,0 +1,50 @@
+
+resources:
+  jobs:
+    insurance_telematics_workflow:
+      name: insurance-telematics-workflow-${bundle.target}
+
+      tasks:
+        - task_key: telematics_eventhub_to_raw
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - raw_telematics
+          environment_key: default
+
+        - task_key: telematics_raw_to_bronze
+          depends_on:
+            - task_key: telematics_eventhub_to_raw
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - telematics
+          environment_key: default
+
+        - task_key: telematics_bronze_to_silver
+          depends_on:
+            - task_key: telematics_raw_to_bronze
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - silver_streaming
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

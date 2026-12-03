@@ -1,0 +1,284 @@
+
+{
+  "config_version": "1.0",
+  "source": {
+    "name": "claim_cdc",
+    "table": "insurance_catalog.bronze.bronze_claim_cdc",
+    "source_type": "CDC",
+    "business_key": "claim_id"
+  },
+  "processing": {
+    "mode": "CDC_INCREMENTAL",
+    "deduplication": {
+      "enabled": false,
+      "key_columns": []
+    },
+    "preserve_source_columns": true,
+    "preserve_bronze_metadata": true
+  },
+  "cdc": {
+    "operation_column": "operation",
+    "operation_name_column": "operation_name",
+    "event_timestamp_column": "event_created_at_utc",
+    "transaction_order_columns": [
+      "start_lsn",
+      "seqval"
+    ],
+    "event_identity_columns": [
+      "claim_id",
+      "start_lsn",
+      "seqval",
+      "operation"
+    ],
+    "operations": {
+      "DELETE": 1,
+      "INSERT": 2,
+      "UPDATE_BEFORE": 3,
+      "UPDATE_AFTER": 4
+    },
+    "state_change_operations": [
+      1,
+      2,
+      4
+    ],
+    "before_image_action": "RETAIN_FOR_AUDIT",
+    "delete_handling": "SOFT_DELETE",
+    "delete_indicator_column": "is_deleted",
+    "dimension_effective_timestamp_column": "effective_from_timestamp",
+    "dimension_expiry_timestamp_column": "effective_to_timestamp",
+    "fact_grain": "ONE_ROW_PER_CLAIM",
+    "event_ledger_table": "insurance_catalog.silver.processed_cdc_events"
+  },
+  "data_quality": {
+    "enabled": true,
+    "critical_failure_action": "QUARANTINE",
+    "warning_failure_action": "RETAIN_WITH_WARNING",
+    "rules": [
+      {
+        "rule_id": "CLAIM_ID_REQUIRED",
+        "description": "Claim ID must not be null",
+        "column": "claim_id",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "CDC_OPERATION_VALID",
+        "description": "CDC operation must be a supported SQL Server CDC operation",
+        "column": "_cdc_operation",
+        "rule_type": "IN_SET",
+        "severity": "CRITICAL",
+        "enabled": true,
+        "parameters": {
+          "allowed_values": [1, 2, 3, 4]
+        }
+      },
+      {
+        "rule_id": "CDC_START_LSN_REQUIRED",
+        "description": "CDC start LSN must not be blank",
+        "column": "_cdc_start_lsn",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "CDC_SEQVAL_REQUIRED",
+        "description": "CDC sequence value must not be blank",
+        "column": "_cdc_seqval",
+        "rule_type": "NOT_BLANK",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "CDC_TIMESTAMP_REQUIRED",
+        "description": "CDC event timestamp must not be null",
+        "column": "_cdc_event_timestamp",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      }
+    ],
+    "referential_integrity": {
+      "enabled": true,
+      "failure_action": "QUARANTINE",
+      "rules": [
+        {
+          "rule_id": "CLAIM_POLICY_FK_EXISTS",
+          "description": "Claim policy_id must reference an existing policy in dim_policy",
+          "child_column": "policy_id",
+          "parent_table": "insurance_catalog.silver.dim_policy",
+          "parent_column": "policy_id",
+          "parent_filter": {
+            "column": "is_current",
+            "operator": "EQUALS",
+            "value": true
+          },
+          "comparison": "TRIM_STRING",
+          "check_operations": [2, 4],
+          "severity": "CRITICAL",
+          "enabled": true,
+          "null_or_blank_action": "QUARANTINE"
+        }
+      ]
+    }
+  },
+  "quarantine": {
+    "enabled": true,
+    "table": "insurance_catalog.quarantine.claim_cdc",
+    "include_failed_rules": true,
+    "include_source_record": true
+  },
+  "audit": {
+    "enabled": true,
+    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
+    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+  },
+  "metadata": {
+    "source_file_column": null,
+    "ingestion_timestamp_column": "raw_ingestion_timestamp"
+  },
+  "targets": [
+    {
+      "name": "dim_claim",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "claim_id"
+      ],
+      "surrogate_key": "claim_sk",
+      "attributes": {
+        "policy_id": {
+          "source_column": "policy_id",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_type": {
+          "source_column": "claim_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_description": {
+          "source_column": "claim_description",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_category": {
+          "source_column": "claim_category",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_status": {
+          "source_column": "claim_status",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "scd2_tracked_columns": [
+        "policy_id",
+        "claim_type",
+        "claim_description",
+        "claim_category",
+        "claim_status"
+      ],
+      "type1_columns": []
+    },
+    {
+      "name": "fact_claim",
+      "type": "FACT",
+      "grain": "ONE_ROW_PER_CLAIM",
+      "business_key": [
+        "claim_id"
+      ],
+      "surrogate_key": "claim_fact_sk",
+      "load_strategy": "MERGE",
+      "dimension_lookups": [
+        {
+          "name": "claim",
+          "source_column": "claim_id",
+          "dimension_table": "insurance_catalog.silver.dim_claim",
+          "dimension_business_key": "claim_id",
+          "surrogate_key": "claim_sk",
+          "lookup_type": "CURRENT",
+          "fact_column": "claim_sk",
+          "missing_reference_action": "QUARANTINE"
+        },
+        {
+          "name": "policy",
+          "source_column": "policy_id",
+          "dimension_table": "insurance_catalog.silver.dim_policy",
+          "dimension_business_key": "policy_id",
+          "surrogate_key": "policy_sk",
+          "lookup_type": "CURRENT",
+          "fact_column": "policy_sk",
+          "missing_reference_action": "QUARANTINE"
+        }
+      ],
+      "date_lookups": [
+        {
+          "name": "incident_date",
+          "source_column": "incident_date",
+          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_business_key": "full_date",
+          "surrogate_key": "date_sk",
+          "fact_column": "incident_date_sk",
+          "missing_reference_action": "QUARANTINE"
+        },
+        {
+          "name": "reported_date",
+          "source_column": "reported_date",
+          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_business_key": "full_date",
+          "surrogate_key": "date_sk",
+          "fact_column": "reported_date_sk",
+          "missing_reference_action": "QUARANTINE"
+        }
+      ],
+      "measures": {
+        "claim_amount": {
+          "source_column": "claim_amount",
+          "data_type": "DECIMAL(18,2)"
+        },
+        "approved_amount": {
+          "source_column": "approved_amount",
+          "data_type": "DECIMAL(18,2)"
+        },
+        "settlement_amount": {
+          "source_column": "settlement_amount",
+          "data_type": "DECIMAL(18,2)"
+        }
+      },
+      "attributes": {
+        "claim_status": {
+          "source_column": "claim_status",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_type": {
+          "source_column": "claim_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_category": {
+          "source_column": "claim_category",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "claim_description": {
+          "source_column": "claim_description",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "metadata_columns": [
+        "start_lsn",
+        "seqval",
+        "event_created_at_utc",
+        "raw_ingestion_timestamp"
+      ],
+      "audit_columns": {
+        "created_at": "silver_created_at",
+        "updated_at": "silver_updated_at"
+      }
+    }
+  ]
+}

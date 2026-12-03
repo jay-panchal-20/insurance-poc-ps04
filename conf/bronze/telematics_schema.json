@@ -1,0 +1,42 @@
+
+{
+  "type": "struct",
+  "fields": [
+    {
+      "name": "event_id",
+      "type": "string",
+      "nullable": true,
+      "metadata": {}
+    },
+    {
+      "name": "vehicle_vin",
+      "type": "string",
+      "nullable": true,
+      "metadata": {}
+    },
+    {
+      "name": "ts",
+      "type": "timestamp",
+      "nullable": true,
+      "metadata": {}
+    },
+    {
+      "name": "speed_kmh",
+      "type": "double",
+      "nullable": true,
+      "metadata": {}
+    },
+    {
+      "name": "harsh_braking",
+      "type": "boolean",
+      "nullable": true,
+      "metadata": {}
+    },
+    {
+      "name": "harsh_acceleration",
+      "type": "boolean",
+      "nullable": true,
+      "metadata": {}
+    }
+  ]
+}

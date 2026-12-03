@@ -1,0 +1,522 @@
+
+{
+  "config_version": "1.0",
+  "source": {
+    "name": "policy_admin",
+    "table": "insurance_catalog.bronze.bronze_policy_admin",
+    "source_type": "BATCH_SNAPSHOT",
+    "business_key": "policy_id"
+  },
+  "processing": {
+    "mode": "INCREMENTAL",
+    "deduplication": {
+      "enabled": false,
+      "key_columns": []
+    },
+    "preserve_source_columns": true,
+    "preserve_bronze_metadata": true
+  },
+  "data_quality": {
+    "enabled": true,
+    "critical_failure_action": "QUARANTINE",
+    "warning_failure_action": "RETAIN_WITH_WARNING",
+    "rules": [
+      {
+        "rule_id": "POLICY_ID_REQUIRED",
+        "description": "Policy ID must not be null",
+        "column": "policy_id",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "CUSTOMER_ID_REQUIRED",
+        "description": "Customer ID must not be null",
+        "column": "customer_id",
+        "rule_type": "NOT_NULL",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "PAYMENT_PLAN_VALID",
+        "description": "Payment plan must be EMI or FULL",
+        "column": "payment_plan",
+        "rule_type": "IN_SET",
+        "parameters": {
+          "allowed_values": ["EMI", "FULL"]
+        },
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "COVERAGE_AMOUNT_POSITIVE",
+        "description": "Coverage amount must be greater than zero",
+        "column": "coverage_amount",
+        "rule_type": "POSITIVE",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "PREMIUM_AMOUNT_POSITIVE",
+        "description": "Total premium amount must be greater than zero",
+        "column": "total_premium_amount",
+        "rule_type": "POSITIVE",
+        "severity": "CRITICAL",
+        "enabled": true
+      },
+      {
+        "rule_id": "POLICY_END_DATE_VALID",
+        "description": "Policy end date must be after policy start date",
+        "column": "policy_end_date",
+        "rule_type": "DATE_AFTER",
+        "parameters": {
+          "compare_column": "policy_start_date"
+        },
+        "severity": "CRITICAL",
+        "enabled": true
+      }
+    ],
+    "referential_integrity": {
+      "enabled": true,
+      "failure_action": "QUARANTINE",
+      "rules": [
+        {
+          "rule_id": "VEHICLE_VIN_FK_EXISTS",
+          "description": "Validate that vehicle_vin exists in the current vehicle dimension",
+          "child_column": "vehicle_vin",
+          "parent_table": "insurance_catalog.silver.dim_vehicle",
+          "parent_column": "vin",
+          "parent_filter": {
+            "column": "is_current",
+            "operator": "EQUALS",
+            "value": true
+          },
+          "comparison": "TRIM_STRING",
+          "severity": "CRITICAL",
+          "enabled": true,
+          "null_or_blank_action": "QUARANTINE"
+        }
+      ]
+    }
+  },
+  "quarantine": {
+    "enabled": true,
+    "table": "insurance_catalog.quarantine.policy_admin",
+    "include_failed_rules": true,
+    "include_source_record": true
+  },
+  "audit": {
+    "enabled": true,
+    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
+    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+  },
+  "metadata": {
+    "source_file_column": "bronze_source_file",
+    "ingestion_timestamp_column": "bronze_ingestion_timestamp"
+  },
+  "targets": [
+    {
+      "name": "dim_customer",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "customer_id"
+      ],
+      "surrogate_key": "customer_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "customer_name": {
+          "source_column": "customer_name",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "date_of_birth": {
+          "source_column": "date_of_birth",
+          "transform": "CAST_DATE",
+          "data_type": "DATE"
+        },
+        "gender": {
+          "source_column": "gender",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "phone": {
+          "source_column": "phone",
+          "transform": "CAST_STRING",
+          "data_type": "STRING"
+        },
+        "email": {
+          "source_column": "email",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "city": {
+          "source_column": "customer_city",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "state": {
+          "source_column": "customer_state",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "scd2_tracked_columns": [
+        "customer_name",
+        "phone",
+        "email",
+        "city",
+        "state"
+      ],
+      "type1_columns": [
+        "date_of_birth",
+        "gender"
+      ]
+    },
+    {
+      "name": "dim_agent",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "agent_id"
+      ],
+      "surrogate_key": "agent_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "agent_name": {
+          "source_column": "agent_name",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "agent_code": {
+          "source_column": "agent_code",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "agent_type": {
+          "source_column": "agent_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "scd2_tracked_columns": [
+        "agent_name",
+        "agent_code",
+        "agent_type"
+      ],
+      "type1_columns": []
+    },
+    {
+      "name": "dim_product",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "product_id"
+      ],
+      "surrogate_key": "product_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "product_name": {
+          "source_column": "product_name",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "product_type": {
+          "source_column": "product_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "coverage_type": {
+          "source_column": "coverage_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "product_category": {
+          "source_column": "product_category",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "scd2_tracked_columns": [
+        "product_name",
+        "product_type",
+        "coverage_type",
+        "product_category"
+      ],
+      "type1_columns": []
+    },
+    {
+      "name": "dim_policy",
+      "type": "DIMENSION",
+      "scd_type": 2,
+      "business_key": [
+        "policy_id"
+      ],
+      "surrogate_key": "policy_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "policy_number": {
+          "source_column": "policy_id",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "policy_status": {
+          "source_column": "policy_status",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "coverage_type": {
+          "source_column": "coverage_type",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "coverage_level": {
+          "source_column": "coverage_level",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "payment_plan": {
+          "source_column": "payment_plan",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "installment_freq": {
+          "source_column": "installment_frequency",
+          "transform": "NULL_IF_NA",
+          "data_type": "STRING"
+        },
+        "installment_count": {
+          "source_column": "installment_count",
+          "transform": "CAST_INT",
+          "data_type": "INT"
+        },
+        "installment_amount": {
+          "source_column": "installment_amount",
+          "transform": "CAST_DECIMAL_18_2",
+          "data_type": "DECIMAL(18,2)"
+        }
+      },
+      "scd2_tracked_columns": [
+        "policy_status",
+        "coverage_type",
+        "coverage_level",
+        "payment_plan",
+        "installment_freq",
+        "installment_count",
+        "installment_amount"
+      ],
+      "type1_columns": []
+    },
+    {
+      "name": "dim_region",
+      "type": "DIMENSION",
+      "scd_type": 1,
+      "business_key": [
+        "region_id"
+      ],
+      "surrogate_key": "region_sk",
+      "unknown_member": {
+        "enabled": true,
+        "surrogate_key": -1
+      },
+      "attributes": {
+        "region_name": {
+          "source_column": "region_name",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "state": {
+          "source_column": "region_state",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "city": {
+          "source_column": "region_city",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "zone": {
+          "source_column": "zone",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "scd2_tracked_columns": [],
+      "type1_columns": []
+    },
+    {
+      "name": "fact_policy",
+      "type": "FACT",
+      "grain": "ONE_ROW_PER_POLICY",
+      "business_key": [
+        "policy_id"
+      ],
+      "surrogate_key": "policy_fact_sk",
+      "load_strategy": "MERGE",
+      "deduplication": {
+        "enabled": true,
+        "key_columns": [
+          "policy_id"
+        ],
+        "order_by": [
+          {
+            "column": "bronze_ingestion_timestamp",
+            "direction": "DESC"
+          },
+          {
+            "column": "bronze_source_file",
+            "direction": "DESC"
+          }
+        ],
+        "reject_conflicting_ties": true
+      },
+      "dimension_lookups": [
+        {
+          "name": "policy",
+          "source_column": "policy_id",
+          "dimension_table": "insurance_catalog.silver.dim_policy",
+          "dimension_business_key": "policy_id",
+          "surrogate_key": "policy_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "policy_sk"
+        },
+        {
+          "name": "customer",
+          "source_column": "customer_id",
+          "dimension_table": "insurance_catalog.silver.dim_customer",
+          "dimension_business_key": "customer_id",
+          "surrogate_key": "customer_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "customer_sk"
+        },
+        {
+          "name": "agent",
+          "source_column": "agent_id",
+          "dimension_table": "insurance_catalog.silver.dim_agent",
+          "dimension_business_key": "agent_id",
+          "surrogate_key": "agent_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "agent_sk"
+        },
+        {
+          "name": "product",
+          "source_column": "product_id",
+          "dimension_table": "insurance_catalog.silver.dim_product",
+          "dimension_business_key": "product_id",
+          "surrogate_key": "product_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "product_sk"
+        },
+        {
+          "name": "region",
+          "source_column": "region_id",
+          "dimension_table": "insurance_catalog.silver.dim_region",
+          "dimension_business_key": "region_id",
+          "surrogate_key": "region_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "region_sk"
+        },
+        {
+          "name": "vehicle",
+          "source_column": "vehicle_vin",
+          "dimension_table": "insurance_catalog.silver.dim_vehicle",
+          "dimension_business_key": "vin",
+          "surrogate_key": "vehicle_sk",
+          "lookup_type": "CURRENT",
+          "unknown_member_key": -1,
+          "fact_column": "vehicle_sk"
+        }
+      ],
+      "date_lookups": [
+        {
+          "name": "policy_start_date",
+          "source_column": "policy_start_date",
+          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_business_key": "full_date",
+          "surrogate_key": "date_sk",
+          "fact_column": "policy_start_date_sk",
+          "unknown_member_key": -1
+        },
+        {
+          "name": "policy_end_date",
+          "source_column": "policy_end_date",
+          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_business_key": "full_date",
+          "surrogate_key": "date_sk",
+          "fact_column": "policy_end_date_sk",
+          "unknown_member_key": -1
+        }
+      ],
+      "measures": {
+        "coverage_amount": {
+          "source_column": "coverage_amount",
+          "data_type": "DECIMAL(18,2)"
+        },
+        "total_premium_amount": {
+          "source_column": "total_premium_amount",
+          "data_type": "DECIMAL(18,2)"
+        },
+        "installment_amount": {
+          "source_column": "installment_amount",
+          "data_type": "DECIMAL(18,2)"
+        },
+        "installment_count": {
+          "source_column": "installment_count",
+          "data_type": "INT"
+        }
+      },
+      "attributes": {
+        "payment_plan": {
+          "source_column": "payment_plan",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "installment_frequency": {
+          "source_column": "installment_frequency",
+          "transform": "NULL_IF_NA",
+          "data_type": "STRING"
+        },
+        "policy_status": {
+          "source_column": "policy_status",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "coverage_level": {
+          "source_column": "coverage_level",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        },
+        "vehicle_vin": {
+          "source_column": "vehicle_vin",
+          "transform": "TRIM",
+          "data_type": "STRING"
+        }
+      },
+      "metadata_columns": [
+        "bronze_ingestion_timestamp",
+        "bronze_source_file"
+      ],
+      "audit_columns": {
+        "created_at": "silver_created_at",
+        "updated_at": "silver_updated_at"
+      }
+    }
+  ]
+}

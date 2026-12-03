@@ -1,0 +1,25 @@
+
+resources:
+  jobs:
+    insurance_silver_streaming_workflow:
+      name: insurance-silver-telematics-streaming-${bundle.target}
+
+      tasks:
+        - task_key: silver_telematics_processing
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - dev
+              - --process
+              - silver_streaming
+
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
