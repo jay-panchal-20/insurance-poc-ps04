@@ -5,6 +5,9 @@ from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
 
+from insurance_lakehouse.silver.config_loader import (
+    resolve_silver_target_table,
+)
 from insurance_lakehouse.silver.transformations import (
     apply_attribute_mapping
 )
@@ -884,8 +887,9 @@ def process_dimension(
     # ------------------------------------------
 
     if target_table is None:
-        target_table = (
-            f"insurance_catalog.silver.{dimension_name}"
+        target_table = resolve_silver_target_table(
+            source_config=source_config,
+            target_config=target_config,
         )
 
     logger.info(

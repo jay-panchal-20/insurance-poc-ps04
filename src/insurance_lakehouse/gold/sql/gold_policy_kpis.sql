@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_policy_kpis
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_policy_kpis
 AS
 
 SELECT
@@ -83,5 +83,5 @@ SELECT
         END
     ) AS premium_coverage_policies
 
-FROM insurance_catalog.silver.fact_policy;
+FROM ${catalog}.${silver_schema}.fact_policy;
 

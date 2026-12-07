@@ -7,6 +7,7 @@ from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.silver.config_loader import resolve_silver_target_table
 from insurance_lakehouse.silver.transformations import apply_attribute_mapping
 
 
@@ -1032,9 +1033,10 @@ def process_fact(
     )
 
     table_name = _validate_table_name(
-        target_config.get("table")
-        or target_config.get("target_table")
-        or f"insurance_catalog.silver.{target_name}"
+        resolve_silver_target_table(
+            source_config=source_config,
+            target_config=target_config,
+        )
     )
 
     surrogate_key = _required(

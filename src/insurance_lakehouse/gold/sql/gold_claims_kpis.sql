@@ -1,11 +1,11 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_claims_kpis
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_claims_kpis
 AS
 
 WITH active_claims AS (
 
     SELECT *
-    FROM insurance_catalog.silver.fact_claim
+    FROM ${catalog}.${silver_schema}.fact_claim
     WHERE COALESCE(is_deleted, false) = false
 
 ),

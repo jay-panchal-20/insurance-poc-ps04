@@ -55,8 +55,26 @@ def main():
     parser.add_argument(
         "--environment",
         default="dev",
-        choices=["dev", "test", "prod"],
+        choices=["dev", "uat", "prod"],
         help="Execution environment"
+    )
+
+    parser.add_argument(
+        "--catalog",
+        default="",
+        help="Optional Unity Catalog name override"
+    )
+
+    parser.add_argument(
+        "--storage-account",
+        default="",
+        help="Optional ADLS storage account name override"
+    )
+
+    parser.add_argument(
+        "--eventhub-secret-scope",
+        default="",
+        help="Optional Databricks secret scope override for Event Hubs"
     )
 
     parser.add_argument(
@@ -94,6 +112,15 @@ def main():
         # --------------------------------------------------
         # 2. Load configuration
         # --------------------------------------------------
+
+        import os
+
+        if args.catalog.strip():
+            os.environ["INSURANCE_CATALOG"] = args.catalog.strip()
+        if args.storage_account.strip():
+            os.environ["INSURANCE_STORAGE_ACCOUNT"] = args.storage_account.strip()
+        if args.eventhub_secret_scope.strip():
+            os.environ["INSURANCE_EVENTHUB_SECRET_SCOPE"] = args.eventhub_secret_scope.strip()
 
         config = load_config(args.environment)
 
@@ -212,6 +239,7 @@ def main():
             result = run_silver_source_processing(
                 spark=spark,
                 source_name="vehicle",
+                config=config,
             )
 
             logger.info(
@@ -226,6 +254,7 @@ def main():
             result = run_silver_source_processing(
                 spark=spark,
                 source_name="policy_admin",
+                config=config,
             )
 
             logger.info(
@@ -241,7 +270,8 @@ def main():
             )
 
             run_silver_processing(
-                spark=spark
+                spark=spark,
+                config=config,
             )
 
         elif args.process == "silver_cdc":
@@ -252,7 +282,8 @@ def main():
             )
 
             run_silver_cdc_processing(
-                spark=spark
+                spark=spark,
+                config=config,
             )
 
         elif args.process == "silver_streaming":
@@ -262,14 +293,16 @@ def main():
             )
 
             run_silver_telematics_streaming(
-                spark=spark
+                spark=spark,
+                config=config,
             )
         elif args.process == "gold":
 
             logger.info("Executing Gold Layer Processing")
 
             result = run_gold_processing(
-                spark=spark
+                spark=spark,
+                config=config,
             )
 
             logger.info(

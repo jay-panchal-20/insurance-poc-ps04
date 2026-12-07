@@ -2,6 +2,7 @@
 from pyspark.sql import functions as F
 
 from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.secrets import resolve_secret
 
 
 logger = get_logger(__name__)
@@ -40,7 +41,12 @@ def ingest_eventhub_to_raw(
     # 1. Retrieve Event Hub connection string securely
     # --------------------------------------------------
 
-    connection_string = source_config["connection_string"]
+    connection_string = source_config.get("connection_string") or resolve_secret(
+        secret_scope=secret_scope,
+        secret_key=secret_key,
+        env_var=source_config.get("env_var"),
+        spark=spark,
+    )
 
     # --------------------------------------------------
     # 2. Configure Kafka connection

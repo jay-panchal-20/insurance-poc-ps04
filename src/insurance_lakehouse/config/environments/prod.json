@@ -1,0 +1,45 @@
+{
+  "environment": "prod",
+  "catalog": "insurance_catalog_prod",
+  "schemas": {
+    "raw": "raw",
+    "bronze": "bronze",
+    "silver": "silver",
+    "gold": "gold",
+    "quarantine": "quarantine",
+    "dq_audit": "dq_audit"
+  },
+  "table_storage": {
+    "type": "managed"
+  },
+  "storage": {
+    "account_name": "ps04storageaccount",
+    "raw_container": "raw",
+    "raw_root": "abfss://raw@ps04storageaccount.dfs.core.windows.net/",
+    "checkpoint_root": "abfss://raw@ps04storageaccount.dfs.core.windows.net/checkpoint/prod/",
+    "schema_root": "abfss://raw@ps04storageaccount.dfs.core.windows.net/checkpoint/prod/schemas/"
+  },
+  "eventhub": {
+    "namespace": "eventhub-namespace-ps4",
+    "secret_scope": "insurance-dev",
+    "cdc": {
+      "eventhub_name": "oltp-cdc",
+      "consumer_group": "insurance-prod-cg",
+      "secret_key": "eventhub-cdc-connection-string",
+      "env_var": "INSURANCE_EVENTHUB_CDC_CONNECTION_STRING",
+      "starting_offsets": "earliest"
+    },
+    "telematics": {
+      "eventhub_name": "telematics",
+      "consumer_group": "insurance-prod-cg",
+      "secret_key": "eventhub-telematics-connection-string",
+      "env_var": "INSURANCE_EVENTHUB_TELEMATICS_CONNECTION_STRING",
+      "starting_offsets": "earliest"
+    }
+  },
+  "silver": {
+    "date_dimension_start": "2024-01-01",
+    "date_dimension_end": "2028-12-31",
+    "streaming_trigger_interval": "30 seconds"
+  }
+}

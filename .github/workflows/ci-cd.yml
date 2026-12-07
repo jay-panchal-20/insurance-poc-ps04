@@ -1,0 +1,115 @@
+name: Insurance Lakehouse CI/CD
+
+on:
+  pull_request:
+    branches:
+      - develop
+      - uat
+      - main
+      - master
+  push:
+    branches:
+      - develop
+      - uat
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Optional manual deployment target"
+        required: false
+        type: choice
+        options:
+          - dev
+          - uat
+          - prod
+        default: dev
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  lint_and_test:
+    name: Lint, Unit Tests & Wheel Build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install package with dev dependencies
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install -e ".[dev]"
+
+      - name: Run Ruff linter
+        run: ruff check src tests
+
+      - name: Run unit tests
+        run: pytest -v
+
+      - name: Verify no plaintext Event Hub secrets in config
+        run: |
+          python - <<'EOF'
+          from pathlib import Path
+          import sys
+
+          violations = []
+          for path in Path("src/insurance_lakehouse/config").rglob("*.json"):
+              text = path.read_text(encoding="utf-8")
+              if "SharedAccessKey=" in text:
+                  violations.append(str(path))
+          if violations:
+              print(f"Plaintext secrets detected in: {violations}")
+              sys.exit(1)
+          print("No plaintext secrets found in config files.")
+          EOF
+
+      - name: Build Python wheel artifact
+        run: python -m pip wheel . --no-deps --wheel-dir dist
+
+  deploy_dev:
+    name: Deploy to DEV
+    needs: lint_and_test
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/develop') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'dev')
+    uses: ./.github/workflows/deploy-dab-reusable.yml
+    with:
+      target: dev
+      github_environment: dev
+    secrets: inherit
+
+  deploy_uat:
+    name: Deploy to UAT
+    needs: lint_and_test
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/uat') ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'uat')
+    uses: ./.github/workflows/deploy-dab-reusable.yml
+    with:
+      target: uat
+      github_environment: uat
+    secrets: inherit
+
+  deploy_prod:
+    name: Deploy to PROD
+    needs: lint_and_test
+    if: >-
+      (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.target == 'prod')
+    uses: ./.github/workflows/deploy-dab-reusable.yml
+    with:
+      target: prod
+      github_environment: prod
+    secrets: inherit

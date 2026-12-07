@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_policy_performance_kpis AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_policy_performance_kpis AS
 
 SELECT
     -- Product
@@ -71,15 +71,15 @@ SELECT
         END
     ) AS full_payment_policies
 
-FROM insurance_catalog.silver.fact_policy p
+FROM ${catalog}.${silver_schema}.fact_policy p
 
-LEFT JOIN insurance_catalog.silver.dim_product dp
+LEFT JOIN ${catalog}.${silver_schema}.dim_product dp
     ON p.product_sk = dp.product_sk
 
-LEFT JOIN insurance_catalog.silver.dim_region dr
+LEFT JOIN ${catalog}.${silver_schema}.dim_region dr
     ON p.region_sk = dr.region_sk
 
-LEFT JOIN insurance_catalog.silver.dim_agent da
+LEFT JOIN ${catalog}.${silver_schema}.dim_agent da
     ON p.agent_sk = da.agent_sk
 
 GROUP BY

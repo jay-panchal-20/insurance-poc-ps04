@@ -1,8 +1,8 @@
-
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
 from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.secrets import resolve_secret
 
 logger = get_logger(__name__)
 
@@ -11,7 +11,8 @@ def get_eventhub_connection_options(
     namespace: str,
     eventhub_name: str,
     connection_string: str,
-    starting_offsets: str = "earliest"
+    starting_offsets: str = "earliest",
+    consumer_group: str | None = None,
 ) -> dict:
 
     jaas_config = (
@@ -20,15 +21,20 @@ def get_eventhub_connection_options(
         f'password="{connection_string}";'
     )
 
-    return {
+    options = {
         "kafka.bootstrap.servers": f"{namespace}.servicebus.windows.net:9093",
         "subscribe": eventhub_name,
         "startingOffsets": starting_offsets,
         "failOnDataLoss": "false",
         "kafka.security.protocol": "SASL_SSL",
         "kafka.sasl.mechanism": "PLAIN",
-        "kafka.sasl.jaas.config": jaas_config
+        "kafka.sasl.jaas.config": jaas_config,
     }
+
+    if consumer_group:
+        options["groupIdPrefix"] = consumer_group
+
+    return options
 
 
 def ingest_raw_eventhub(
@@ -41,9 +47,17 @@ def ingest_raw_eventhub(
 
     namespace = source_config["eventhub_namespace"]
     eventhub_name = source_config["eventhub_name"]
-    connection_string = source_config["connection_string"]
     target_table = source_config["raw_table"]
     checkpoint_path = source_config["raw_checkpoint_path"]
+
+    connection_string = source_config.get("connection_string")
+    if not connection_string:
+        connection_string = resolve_secret(
+            secret_scope=source_config.get("secret_scope"),
+            secret_key=source_config.get("secret_key"),
+            env_var=source_config.get("env_var"),
+            spark=spark,
+        )
 
     kafka_options = get_eventhub_connection_options(
         namespace=namespace,
@@ -51,7 +65,8 @@ def ingest_raw_eventhub(
         connection_string=connection_string,
         starting_offsets=source_config.get(
             "starting_offsets", "earliest"
-        )
+        ),
+        consumer_group=source_config.get("consumer_group"),
     )
 
     eventhub_stream = (
@@ -117,7 +132,6 @@ def run_raw_eventhub_ingestion(
     ingest_raw_telematics(spark, config)
 
     logger.info("Raw Event Hub ingestion completed successfully")
-
 
 
 def run_raw_cdc_ingestion(

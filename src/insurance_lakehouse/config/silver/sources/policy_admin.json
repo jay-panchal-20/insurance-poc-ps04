@@ -3,7 +3,7 @@
   "config_version": "1.0",
   "source": {
     "name": "policy_admin",
-    "table": "insurance_catalog.bronze.bronze_policy_admin",
+    "table": "${catalog}.${bronze_schema}.bronze_policy_admin",
     "source_type": "BATCH_SNAPSHOT",
     "business_key": "policy_id"
   },
@@ -84,7 +84,7 @@
           "rule_id": "VEHICLE_VIN_FK_EXISTS",
           "description": "Validate that vehicle_vin exists in the current vehicle dimension",
           "child_column": "vehicle_vin",
-          "parent_table": "insurance_catalog.silver.dim_vehicle",
+          "parent_table": "${catalog}.${silver_schema}.dim_vehicle",
           "parent_column": "vin",
           "parent_filter": {
             "column": "is_current",
@@ -101,14 +101,14 @@
   },
   "quarantine": {
     "enabled": true,
-    "table": "insurance_catalog.quarantine.policy_admin",
+    "table": "${catalog}.${quarantine_schema}.policy_admin",
     "include_failed_rules": true,
     "include_source_record": true
   },
   "audit": {
     "enabled": true,
-    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
-    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+    "metrics_table": "${catalog}.${dq_audit_schema}.rule_metrics",
+    "batch_history_table": "${catalog}.${dq_audit_schema}.batch_history"
   },
   "metadata": {
     "source_file_column": "bronze_source_file",
@@ -386,7 +386,7 @@
         {
           "name": "policy",
           "source_column": "policy_id",
-          "dimension_table": "insurance_catalog.silver.dim_policy",
+          "dimension_table": "${catalog}.${silver_schema}.dim_policy",
           "dimension_business_key": "policy_id",
           "surrogate_key": "policy_sk",
           "lookup_type": "CURRENT",
@@ -396,7 +396,7 @@
         {
           "name": "customer",
           "source_column": "customer_id",
-          "dimension_table": "insurance_catalog.silver.dim_customer",
+          "dimension_table": "${catalog}.${silver_schema}.dim_customer",
           "dimension_business_key": "customer_id",
           "surrogate_key": "customer_sk",
           "lookup_type": "CURRENT",
@@ -406,7 +406,7 @@
         {
           "name": "agent",
           "source_column": "agent_id",
-          "dimension_table": "insurance_catalog.silver.dim_agent",
+          "dimension_table": "${catalog}.${silver_schema}.dim_agent",
           "dimension_business_key": "agent_id",
           "surrogate_key": "agent_sk",
           "lookup_type": "CURRENT",
@@ -416,7 +416,7 @@
         {
           "name": "product",
           "source_column": "product_id",
-          "dimension_table": "insurance_catalog.silver.dim_product",
+          "dimension_table": "${catalog}.${silver_schema}.dim_product",
           "dimension_business_key": "product_id",
           "surrogate_key": "product_sk",
           "lookup_type": "CURRENT",
@@ -426,7 +426,7 @@
         {
           "name": "region",
           "source_column": "region_id",
-          "dimension_table": "insurance_catalog.silver.dim_region",
+          "dimension_table": "${catalog}.${silver_schema}.dim_region",
           "dimension_business_key": "region_id",
           "surrogate_key": "region_sk",
           "lookup_type": "CURRENT",
@@ -436,7 +436,7 @@
         {
           "name": "vehicle",
           "source_column": "vehicle_vin",
-          "dimension_table": "insurance_catalog.silver.dim_vehicle",
+          "dimension_table": "${catalog}.${silver_schema}.dim_vehicle",
           "dimension_business_key": "vin",
           "surrogate_key": "vehicle_sk",
           "lookup_type": "CURRENT",
@@ -448,7 +448,7 @@
         {
           "name": "policy_start_date",
           "source_column": "policy_start_date",
-          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_table": "${catalog}.${silver_schema}.dim_date",
           "dimension_business_key": "full_date",
           "surrogate_key": "date_sk",
           "fact_column": "policy_start_date_sk",
@@ -457,7 +457,7 @@
         {
           "name": "policy_end_date",
           "source_column": "policy_end_date",
-          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_table": "${catalog}.${silver_schema}.dim_date",
           "dimension_business_key": "full_date",
           "surrogate_key": "date_sk",
           "fact_column": "policy_end_date_sk",

@@ -26,8 +26,10 @@ from insurance_lakehouse.silver.audit_writer import (
 )
 from insurance_lakehouse.silver.date_dimension import (
     ensure_date_dimension,
+    get_date_dimension_settings,
 )
 from insurance_lakehouse.silver.processing_manifest import (
+    get_manifest_table,
     get_pending_source_batches,
     update_manifest_status,
 )
@@ -62,6 +64,7 @@ def _create_batch_id(source_name: str) -> str:
 
 def _load_source_configurations(
     config_directory: str | Path | None = None,
+    env_config: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Load only the configured snapshot source files."""
 
@@ -88,6 +91,7 @@ def _load_source_configurations(
         configuration = load_configuration(
             source_name,
             config_directory=directory,
+            env_config=env_config,
         )
 
         actual_source_name = configuration["source"]["name"]
@@ -134,6 +138,7 @@ def _mark_manifest_failed(
     spark: SparkSession,
     source_result: dict[str, Any],
     error_message: str,
+    manifest_table: str | None = None,
 ) -> None:
     """Mark a source's pending batches as failed."""
 
@@ -142,6 +147,10 @@ def _mark_manifest_failed(
     if batches_df is None:
         return
 
+    resolved_manifest = manifest_table or get_manifest_table(
+        source_result.get("env_config")
+    )
+
     try:
         update_manifest_status(
             spark=spark,
@@ -149,6 +158,7 @@ def _mark_manifest_failed(
             source_name=source_result["source_name"],
             batch_id=source_result["batch_id"],
             processing_status="FAILED",
+            manifest_table=resolved_manifest,
             error_message=error_message[:4000],
         )
 
@@ -204,6 +214,7 @@ def _finalize_snapshot_source(
             source_name=source_name,
             batch_id=batch_id,
             processing_status="SUCCESS",
+            manifest_table=get_manifest_table(source_result.get("env_config")),
         )
 
         logger.info(
@@ -224,12 +235,14 @@ def _process_snapshot_source(
     spark: SparkSession,
     source_config: dict,
     batch_id: str,
+    env_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Process only unprocessed Bronze file-ingestion batches."""
 
     source = source_config["source"]
     source_name = source["name"]
     source_table = source["table"]
+    manifest_table = get_manifest_table(env_config)
 
     logger.info(
         "Starting incremental snapshot processing: %s",
@@ -246,6 +259,7 @@ def _process_snapshot_source(
     pending_df, pending_batches = get_pending_source_batches(
         source_df=bronze_df,
         source_name=source_name,
+        manifest_table=manifest_table,
     )
 
     pending_count = pending_df.count()
@@ -282,6 +296,7 @@ def _process_snapshot_source(
         source_name=source_name,
         batch_id=batch_id,
         processing_status="IN_PROGRESS",
+        manifest_table=manifest_table,
     )
 
     try:
@@ -318,6 +333,7 @@ def _process_snapshot_source(
             "quarantine_count": quarantine_count,
             "valid_records": dq_result.valid_records,
             "source_config": source_config,
+            "env_config": env_config,
             "manifest_batches": pending_batches,
             "evaluated_records": dq_result.evaluated_records,
             "has_new_data": True,
@@ -331,6 +347,7 @@ def _process_snapshot_source(
                 source_name=source_name,
                 batch_id=batch_id,
                 processing_status="FAILED",
+                manifest_table=manifest_table,
                 error_message=str(exc)[:4000],
             )
 
@@ -386,6 +403,7 @@ def _process_snapshot_dimensions(
 def _process_snapshot_facts(
     spark: SparkSession,
     source_results: list[dict[str, Any]],
+    env_config: dict[str, Any] | None = None,
 ) -> dict[str, int]:
     """Process snapshot facts after all dimensions exist."""
 
@@ -404,7 +422,13 @@ def _process_snapshot_facts(
     )
 
     if fact_targets_exist:
-        ensure_date_dimension(spark)
+        date_settings = get_date_dimension_settings(env_config)
+        ensure_date_dimension(
+            spark,
+            table_name=date_settings["table_name"],
+            start_date=date_settings["start_date"],
+            end_date=date_settings["end_date"],
+        )
 
     for source_result in active_results:
 
@@ -441,6 +465,7 @@ def _process_snapshot_facts(
 def run_silver_processing(
     spark: SparkSession,
     config_directory: str | Path | None = None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Execute the Silver snapshot processing workflow.
@@ -466,7 +491,8 @@ def run_silver_processing(
     logger.info("========================================")
 
     configurations = _load_source_configurations(
-        config_directory
+        config_directory,
+        env_config=config,
     )
 
     source_priority = {
@@ -497,6 +523,7 @@ def run_silver_processing(
                 spark=spark,
                 source_config=source_config,
                 batch_id=batch_id,
+                env_config=config,
             )
 
             source_results.append(result)
@@ -557,6 +584,7 @@ def run_silver_processing(
         fact_counts = _process_snapshot_facts(
             spark=spark,
             source_results=source_results,
+            env_config=config,
         )
 
     except Exception as exc:
@@ -607,6 +635,7 @@ def run_silver_source_processing(
     spark: SparkSession,
     source_name: str,
     config_directory: str | Path | None = None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Execute Silver processing for one snapshot source.
@@ -655,6 +684,7 @@ def run_silver_source_processing(
     source_config = load_configuration(
         source_name,
         config_directory=directory,
+        env_config=config,
     )
 
     actual_source_name = source_config["source"]["name"]
@@ -680,6 +710,7 @@ def run_silver_source_processing(
         spark=spark,
         source_config=source_config,
         batch_id=batch_id,
+        env_config=config,
     )
 
     if not source_result["has_new_data"]:
@@ -720,7 +751,17 @@ def run_silver_source_processing(
         )
 
         if source_name == "policy_admin" and has_fact_targets:
-            vehicle_dimension = "insurance_catalog.silver.dim_vehicle"
+            catalog = (
+                config["catalog"]
+                if config
+                else source_config["source"]["table"].split(".")[0]
+            )
+            silver_schema = (
+                config["schemas"]["silver"]
+                if config
+                else source_config.get("_resolved_schemas", {}).get("silver", "silver")
+            )
+            vehicle_dimension = f"{catalog}.{silver_schema}.dim_vehicle"
 
             if not spark.catalog.tableExists(vehicle_dimension):
                 raise ValueError(
@@ -736,6 +777,7 @@ def run_silver_source_processing(
         fact_counts = _process_snapshot_facts(
             spark=spark,
             source_results=[source_result],
+            env_config=config,
         )
 
         # --------------------------------------------------

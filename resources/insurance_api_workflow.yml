@@ -11,7 +11,13 @@ resources:
             entry_point: main
             parameters:
               - --environment
-              - dev
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
               - --process
               - api
           environment_key: default
@@ -24,7 +30,13 @@ resources:
             entry_point: main
             parameters:
               - --environment
-              - dev
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
               - --process
               - silver_api
           environment_key: default

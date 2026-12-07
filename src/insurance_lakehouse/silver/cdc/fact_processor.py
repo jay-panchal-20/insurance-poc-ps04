@@ -7,6 +7,7 @@ from pyspark.sql import DataFrame, Window
 from pyspark.sql import functions as F
 
 from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.silver.config_loader import resolve_silver_target_table
 from insurance_lakehouse.silver.fact_processor import (
     _assert_unique_lookup,
     _apply_date_lookups,
@@ -921,8 +922,9 @@ def process_cdc_fact(
     )
 
     if target_table is None:
-        target_table = (
-            f"insurance_catalog.silver.{target_name}"
+        target_table = resolve_silver_target_table(
+            source_config=source_config,
+            target_config=target_config,
         )
 
     target_table = _validate_table_name(

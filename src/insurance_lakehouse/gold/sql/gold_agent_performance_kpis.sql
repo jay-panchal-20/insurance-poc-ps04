@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_agent_performance_kpis AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_agent_performance_kpis AS
 
 WITH policy_base AS (
     SELECT
@@ -10,9 +10,9 @@ WITH policy_base AS (
         p.policy_status,
         p.coverage_amount,
         p.total_premium_amount
-    FROM insurance_catalog.silver.fact_policy p
+    FROM ${catalog}.${silver_schema}.fact_policy p
 
-    INNER JOIN insurance_catalog.silver.dim_agent da
+    INNER JOIN ${catalog}.${silver_schema}.dim_agent da
         ON p.agent_sk = da.agent_sk
 ),
 
@@ -34,7 +34,7 @@ claim_by_policy AS (
         SUM(COALESCE(claim_amount, 0)) AS total_claim_amount,
         SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
 
-    FROM insurance_catalog.silver.fact_claim
+    FROM ${catalog}.${silver_schema}.fact_claim
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -142,7 +142,7 @@ SELECT
         2
     ) AS settlement_to_claim_amount_pct
 
-FROM insurance_catalog.silver.dim_agent da
+FROM ${catalog}.${silver_schema}.dim_agent da
 
 LEFT JOIN agent_metrics am
     ON da.agent_id = am.agent_id

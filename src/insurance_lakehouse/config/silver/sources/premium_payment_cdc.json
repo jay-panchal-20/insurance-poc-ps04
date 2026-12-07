@@ -3,7 +3,7 @@
   "config_version": "1.0",
   "source": {
     "name": "premium_payment_cdc",
-    "table": "insurance_catalog.bronze.bronze_premium_payment_cdc",
+    "table": "${catalog}.${bronze_schema}.bronze_premium_payment_cdc",
     "source_type": "CDC",
     "business_key": "payment_id"
   },
@@ -45,7 +45,7 @@
     "delete_handling": "SOFT_DELETE",
     "delete_indicator_column": "is_deleted",
     "fact_grain": "ONE_ROW_PER_PAYMENT",
-    "event_ledger_table": "insurance_catalog.silver.processed_cdc_events"
+    "event_ledger_table": "${catalog}.${silver_schema}.processed_cdc_events"
   },
   "data_quality": {
     "enabled": true,
@@ -104,7 +104,7 @@
           "rule_id": "PAYMENT_POLICY_FK_EXISTS",
           "description": "Premium payment policy_id must reference an existing policy in dim_policy",
           "child_column": "policy_id",
-          "parent_table": "insurance_catalog.silver.dim_policy",
+          "parent_table": "${catalog}.${silver_schema}.dim_policy",
           "parent_column": "policy_id",
           "parent_filter": {
             "column": "is_current",
@@ -122,14 +122,14 @@
   },
   "quarantine": {
     "enabled": true,
-    "table": "insurance_catalog.quarantine.premium_payment_cdc",
+    "table": "${catalog}.${quarantine_schema}.premium_payment_cdc",
     "include_failed_rules": true,
     "include_source_record": true
   },
   "audit": {
     "enabled": true,
-    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
-    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+    "metrics_table": "${catalog}.${dq_audit_schema}.rule_metrics",
+    "batch_history_table": "${catalog}.${dq_audit_schema}.batch_history"
   },
   "metadata": {
     "source_file_column": null,
@@ -149,7 +149,7 @@
         {
           "name": "policy",
           "source_column": "policy_id",
-          "dimension_table": "insurance_catalog.silver.dim_policy",
+          "dimension_table": "${catalog}.${silver_schema}.dim_policy",
           "dimension_business_key": "policy_id",
           "surrogate_key": "policy_sk",
           "lookup_type": "CURRENT",
@@ -161,7 +161,7 @@
         {
           "name": "due_date",
           "source_column": "due_date",
-          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_table": "${catalog}.${silver_schema}.dim_date",
           "dimension_business_key": "full_date",
           "surrogate_key": "date_sk",
           "fact_column": "due_date_sk",
@@ -170,7 +170,7 @@
         {
           "name": "payment_date",
           "source_column": "payment_date",
-          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_table": "${catalog}.${silver_schema}.dim_date",
           "dimension_business_key": "full_date",
           "surrogate_key": "date_sk",
           "fact_column": "payment_date_sk",

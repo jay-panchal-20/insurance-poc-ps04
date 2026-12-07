@@ -1,24 +1,35 @@
+from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
-from pyspark.sql import SparkSession
-
+from insurance_lakehouse.common.config_loader import load_config
 from insurance_lakehouse.gold.gold_processor import (
     execute_gold_sql,
 )
+
+if TYPE_CHECKING:
+    from pyspark.sql import SparkSession
 
 
 logger = logging.getLogger(__name__)
 
 
 def run_gold_processing(
-    spark: SparkSession
+    spark: SparkSession,
+    config: dict[str, Any] | None = None,
 ) -> dict:
 
     logger.info("========================================")
     logger.info("GOLD LAYER PROCESSING STARTED")
     logger.info("========================================")
+
+    resolved_config = config if config is not None else load_config("dev")
+    catalog = resolved_config["catalog"]
+    gold_schema = resolved_config["schemas"]["gold"]
+
+    spark.sql(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{gold_schema}`")
 
     sql_directory = Path(__file__).resolve().parent / "sql"
 
@@ -58,7 +69,8 @@ def run_gold_processing(
 
                 duration = execute_gold_sql(
                     spark=spark,
-                    sql_path=sql_path
+                    sql_path=sql_path,
+                    config=resolved_config,
                 )
 
                 results[kpi_name] = {

@@ -1,4 +1,3 @@
-
 bundle:
   name: insurance_lakehouse
 
@@ -16,9 +15,17 @@ include:
   - resources/insurance_gold_workflow.yml
 
 variables:
+  environment:
+    description: Target deployment environment (dev, uat, prod)
+    default: dev
+
   catalog:
-    description: Unity Catalog name
+    description: Unity Catalog name for the target environment
     default: insurance_catalog
+
+  raw_schema:
+    description: Raw layer schema
+    default: raw
 
   bronze_schema:
     description: Bronze layer schema
@@ -32,12 +39,53 @@ variables:
     description: Gold layer schema
     default: gold
 
+  quarantine_schema:
+    description: Quarantine layer schema
+    default: quarantine
+
+  dq_audit_schema:
+    description: Data quality audit schema
+    default: dq_audit
+
+  storage_account:
+    description: Shared ADLS account. Landing files are shared; checkpoints are per environment.
+    default: ps04storageaccount
+
+  eventhub_secret_scope:
+    description: Shared Databricks secret scope for Event Hub credentials
+    default: insurance-dev
+
 targets:
   dev:
     default: true
     mode: development
-
+    variables:
+      environment: dev
+      catalog: insurance_catalog
+      storage_account: ps04storageaccount
+      eventhub_secret_scope: insurance-dev
     workspace:
-      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
       host: https://adb-7405610750325122.2.azuredatabricks.net
-      profile: adb-7405610750325122
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  uat:
+    mode: production
+    variables:
+      environment: uat
+      catalog: insurance_catalog_uat
+      storage_account: ps04storageaccount
+      eventhub_secret_scope: insurance-dev
+    workspace:
+      host: https://adb-7405610750325122.2.azuredatabricks.net
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+
+  prod:
+    mode: production
+    variables:
+      environment: prod
+      catalog: insurance_catalog_prod
+      storage_account: ps04storageaccount
+      eventhub_secret_scope: insurance-dev
+    workspace:
+      host: https://adb-7405610750325122.2.azuredatabricks.net
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

@@ -1,0 +1,67 @@
+name: Reusable Databricks Bundle Deploy
+
+on:
+  workflow_call:
+    inputs:
+      target:
+        description: "Databricks Asset Bundle target (dev, uat, prod)"
+        required: true
+        type: string
+      github_environment:
+        description: "GitHub Environment name for secrets and approval gates"
+        required: true
+        type: string
+      python_version:
+        description: "Python version for building wheel artifact"
+        required: false
+        type: string
+        default: "3.12"
+
+permissions:
+  contents: read
+
+jobs:
+  validate_and_deploy:
+    name: Validate & Deploy (${{ inputs.target }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.github_environment }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ inputs.python_version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ inputs.python_version }}
+          cache: pip
+
+      - name: Install build tooling and build wheel
+        run: |
+          python -m pip install --upgrade pip wheel build
+          python -m pip wheel . --no-deps --wheel-dir dist
+
+      - name: Install Databricks CLI
+        uses: databricks/setup-cli@main
+
+      - name: Validate Databricks Asset Bundle (${{ inputs.target }})
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABRICKS_HOST:-}" ] || [ -z "${DATABRICKS_CLIENT_ID:-}" ] || [ -z "${DATABRICKS_CLIENT_SECRET:-}" ]; then
+            echo "::error::Missing required Databricks Service Principal secrets (DATABRICKS_HOST, DATABRICKS_CLIENT_ID, DATABRICKS_CLIENT_SECRET)."
+            exit 1
+          fi
+          databricks bundle validate -t "${{ inputs.target }}"
+
+      - name: Deploy Databricks Asset Bundle (${{ inputs.target }})
+        env:
+          DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+          DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
+          DATABRICKS_CLIENT_SECRET: ${{ secrets.DATABRICKS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          databricks bundle deploy -t "${{ inputs.target }}"

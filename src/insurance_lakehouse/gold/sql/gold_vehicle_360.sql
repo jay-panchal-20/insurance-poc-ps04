@@ -1,11 +1,11 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_vehicle_360 AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_vehicle_360 AS
 
 WITH vehicle_mapping AS (
     SELECT
         vehicle_sk,
         vin
-    FROM insurance_catalog.silver.dim_vehicle
+    FROM ${catalog}.${silver_schema}.dim_vehicle
     WHERE vin IS NOT NULL
 ),
 
@@ -19,7 +19,7 @@ policy_base AS (
         p.policy_status,
         p.coverage_amount,
         p.total_premium_amount
-    FROM insurance_catalog.silver.fact_policy p
+    FROM ${catalog}.${silver_schema}.fact_policy p
 
     INNER JOIN vehicle_mapping vm
         ON p.vehicle_sk = vm.vehicle_sk
@@ -51,7 +51,7 @@ claim_by_policy AS (
         SUM(COALESCE(approved_amount, 0)) AS total_approved_amount,
         SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
 
-    FROM insurance_catalog.silver.fact_claim
+    FROM ${catalog}.${silver_schema}.fact_claim
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -72,7 +72,7 @@ payment_by_policy AS (
             )
         ) AS outstanding_amount
 
-    FROM insurance_catalog.silver.fact_premium_payment
+    FROM ${catalog}.${silver_schema}.fact_premium_payment
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -178,7 +178,7 @@ telematics_metrics AS (
         MIN(t.event_timestamp) AS first_telematics_event,
         MAX(t.event_timestamp) AS latest_telematics_event
 
-    FROM insurance_catalog.silver.fact_telematics t
+    FROM ${catalog}.${silver_schema}.fact_telematics t
 
     INNER JOIN vehicle_mapping vm
         ON t.vehicle_sk = vm.vehicle_sk
@@ -257,7 +257,7 @@ SELECT
     tm.first_telematics_event,
     tm.latest_telematics_event
 
-FROM insurance_catalog.silver.dim_vehicle v
+FROM ${catalog}.${silver_schema}.dim_vehicle v
 
 LEFT JOIN policy_metrics pm
     ON v.vin = pm.vin

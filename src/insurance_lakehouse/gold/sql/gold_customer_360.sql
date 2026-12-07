@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_customer_360 AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_customer_360 AS
 
 WITH policy_base AS (
     SELECT
@@ -12,9 +12,9 @@ WITH policy_base AS (
         p.total_premium_amount,
         p.policy_start_date_sk,
         p.policy_end_date_sk
-    FROM insurance_catalog.silver.fact_policy p
+    FROM ${catalog}.${silver_schema}.fact_policy p
 
-    INNER JOIN insurance_catalog.silver.dim_customer dc
+    INNER JOIN ${catalog}.${silver_schema}.dim_customer dc
         ON p.customer_sk = dc.customer_sk
 ),
 
@@ -42,7 +42,7 @@ claim_by_policy AS (
         SUM(COALESCE(approved_amount, 0)) AS total_approved_amount,
         SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
 
-    FROM insurance_catalog.silver.fact_claim
+    FROM ${catalog}.${silver_schema}.fact_claim
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -62,7 +62,7 @@ payment_by_policy AS (
             )
         ) AS outstanding_amount
 
-    FROM insurance_catalog.silver.fact_premium_payment
+    FROM ${catalog}.${silver_schema}.fact_premium_payment
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -225,7 +225,7 @@ SELECT
         2
     ) AS premium_collection_rate_pct
 
-FROM insurance_catalog.silver.dim_customer dc
+FROM ${catalog}.${silver_schema}.dim_customer dc
 
 LEFT JOIN customer_policy_metrics pm
     ON dc.customer_id = pm.customer_id
@@ -236,10 +236,10 @@ LEFT JOIN customer_claim_metrics cm
 LEFT JOIN customer_payment_metrics pay
     ON dc.customer_id = pay.customer_id
 
-LEFT JOIN insurance_catalog.silver.dim_date first_policy_date
+LEFT JOIN ${catalog}.${silver_schema}.dim_date first_policy_date
     ON pm.first_policy_start_date_sk = first_policy_date.date_sk
 
-LEFT JOIN insurance_catalog.silver.dim_date latest_policy_date
+LEFT JOIN ${catalog}.${silver_schema}.dim_date latest_policy_date
     ON pm.latest_policy_end_date_sk = latest_policy_date.date_sk
 
 WHERE dc.is_current = TRUE;

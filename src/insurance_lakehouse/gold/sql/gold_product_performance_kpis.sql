@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_product_performance_kpis AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_product_performance_kpis AS
 
 WITH policy_base AS (
     SELECT
@@ -13,9 +13,9 @@ WITH policy_base AS (
         p.installment_count,
         p.payment_plan,
         p.coverage_level
-    FROM insurance_catalog.silver.fact_policy p
+    FROM ${catalog}.${silver_schema}.fact_policy p
 
-    INNER JOIN insurance_catalog.silver.dim_product dp
+    INNER JOIN ${catalog}.${silver_schema}.dim_product dp
         ON p.product_sk = dp.product_sk
 ),
 
@@ -39,7 +39,7 @@ claim_by_policy AS (
         SUM(COALESCE(approved_amount, 0)) AS total_approved_amount,
         SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
 
-    FROM insurance_catalog.silver.fact_claim
+    FROM ${catalog}.${silver_schema}.fact_claim
     WHERE COALESCE(is_deleted, FALSE) = FALSE
     GROUP BY policy_sk
 ),
@@ -183,7 +183,7 @@ SELECT
         2
     ) AS settlement_to_claim_amount_pct
 
-FROM insurance_catalog.silver.dim_product dp
+FROM ${catalog}.${silver_schema}.dim_product dp
 
 LEFT JOIN product_metrics pm
     ON dp.product_id = pm.product_id

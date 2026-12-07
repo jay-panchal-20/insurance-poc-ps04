@@ -10,6 +10,7 @@ from insurance_lakehouse.common.logger import get_logger
 
 from insurance_lakehouse.silver.config_loader import (
     load_configuration,
+    resolve_silver_target_table,
 )
 
 from insurance_lakehouse.silver.cdc.event_processor import (
@@ -53,24 +54,20 @@ logger = get_logger("silver.cdc.orchestrator")
 def _get_target_table(
     source_config: dict[str, Any],
     target_config: dict[str, Any],
+    env_config: dict[str, Any] | None = None,
 ) -> str:
     """
     Resolve the Silver target table.
 
     An explicitly configured table takes priority.
-    Otherwise, derive the catalog from the Bronze source table.
+    Otherwise, derive the catalog and silver schema from config.
     """
 
-    configured_table = target_config.get("table")
-
-    if configured_table:
-        return configured_table
-
-    source_table = source_config["source"]["table"]
-
-    catalog = source_table.split(".")[0]
-
-    return f"{catalog}.silver.{target_config['name']}"
+    return resolve_silver_target_table(
+        source_config=source_config,
+        target_config=target_config,
+        env_config=env_config,
+    )
 
 
 def _validate_cdc_source_config(
@@ -143,6 +140,7 @@ def run_cdc_processing(
     spark: SparkSession,
     config_name: str,
     config_directory: str | None = None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Execute configuration-driven CDC processing.
@@ -178,6 +176,7 @@ def run_cdc_processing(
     source_config = load_configuration(
         config_name,
         config_directory=config_directory,
+        env_config=config,
     )
 
     _validate_cdc_source_config(
@@ -378,6 +377,7 @@ def run_cdc_processing(
             target_table = _get_target_table(
                 source_config,
                 target_config,
+                env_config=config,
             )
 
             logger.info(
@@ -415,6 +415,7 @@ def run_cdc_processing(
             target_table = _get_target_table(
                 source_config,
                 target_config,
+                env_config=config,
             )
 
             logger.info(
@@ -532,6 +533,7 @@ def run_cdc_processing(
 def run_silver_cdc_processing(
     spark: SparkSession,
     config_directory: str | None = None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """
     Execute all configured Silver CDC sources sequentially.
@@ -563,6 +565,7 @@ def run_silver_cdc_processing(
             spark=spark,
             config_name=config_name,
             config_directory=config_directory,
+            config=config,
         )
 
         source_results[config_name] = result

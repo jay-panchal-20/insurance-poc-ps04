@@ -1,5 +1,5 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_premium_payment_kpis
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_premium_payment_kpis
 AS
 
 WITH payment_data AS (
@@ -13,12 +13,12 @@ WITH payment_data AS (
         due_date.full_date AS due_date,
         payment_date.full_date AS payment_date
 
-    FROM insurance_catalog.silver.fact_premium_payment p
+    FROM ${catalog}.${silver_schema}.fact_premium_payment p
 
-    LEFT JOIN insurance_catalog.silver.dim_date due_date
+    LEFT JOIN ${catalog}.${silver_schema}.dim_date due_date
         ON p.due_date_sk = due_date.date_sk
 
-    LEFT JOIN insurance_catalog.silver.dim_date payment_date
+    LEFT JOIN ${catalog}.${silver_schema}.dim_date payment_date
         ON p.payment_date_sk = payment_date.date_sk
 
     WHERE COALESCE(p.is_deleted, false) = false

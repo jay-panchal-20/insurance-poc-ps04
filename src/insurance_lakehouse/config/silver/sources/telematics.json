@@ -2,7 +2,7 @@
   "config_version": "1.0",
   "source": {
     "name": "telematics",
-    "table": "insurance_catalog.bronze.bronze_telematics",
+    "table": "${catalog}.${bronze_schema}.bronze_telematics",
     "source_type": "STREAMING",
     "business_key": "event_id"
   },
@@ -16,8 +16,10 @@
     "preserve_bronze_metadata": true
   },
   "streaming": {
-    "checkpoint_path": "abfss://raw@ps04storageaccount.dfs.core.windows.net/_system/checkpoints/silver_telematics/",
+    "checkpoint_path": "${silver_telematics_checkpoint_path}",
     "trigger_available_now": true,
+    "ignore_deletes": true,
+    "skip_change_commits": false,
     "transaction_app_id": "insurance_silver_telematics"
   },
   "data_quality": {
@@ -82,7 +84,7 @@
           "rule_id": "TELEMATICS_VEHICLE_VIN_FK_EXISTS",
           "description": "Vehicle VIN must exist in the current vehicle dimension",
           "child_column": "vehicle_vin",
-          "parent_table": "insurance_catalog.silver.dim_vehicle",
+          "parent_table": "${catalog}.${silver_schema}.dim_vehicle",
           "parent_column": "vin",
           "parent_filter": {
             "column": "is_current",
@@ -99,14 +101,14 @@
   },
   "quarantine": {
     "enabled": true,
-    "table": "insurance_catalog.quarantine.telematics",
+    "table": "${catalog}.${quarantine_schema}.telematics",
     "include_failed_rules": true,
     "include_source_record": true
   },
   "audit": {
     "enabled": true,
-    "metrics_table": "insurance_catalog.dq_audit.rule_metrics",
-    "batch_history_table": "insurance_catalog.dq_audit.batch_history"
+    "metrics_table": "${catalog}.${dq_audit_schema}.rule_metrics",
+    "batch_history_table": "${catalog}.${dq_audit_schema}.batch_history"
   },
   "metadata": {
     "source_file_column": null,
@@ -123,7 +125,7 @@
         {
           "name": "vehicle",
           "source_column": "vehicle_vin",
-          "dimension_table": "insurance_catalog.silver.dim_vehicle",
+          "dimension_table": "${catalog}.${silver_schema}.dim_vehicle",
           "dimension_business_key": "vin",
           "surrogate_key": "vehicle_sk",
           "lookup_type": "CURRENT",
@@ -135,7 +137,7 @@
         {
           "name": "event_date",
           "source_column": "event_timestamp",
-          "dimension_table": "insurance_catalog.silver.dim_date",
+          "dimension_table": "${catalog}.${silver_schema}.dim_date",
           "dimension_business_key": "full_date",
           "surrogate_key": "date_sk",
           "fact_column": "event_date_sk",

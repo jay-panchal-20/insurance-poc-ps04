@@ -15,6 +15,29 @@ DEFAULT_END_DATE = "2028-12-31"
 DEFAULT_DATE_TABLE = "insurance_catalog.silver.dim_date"
 
 
+def get_date_dimension_settings(
+    env_config: dict | None = None,
+) -> dict[str, str]:
+    """Resolve date dimension table name and calendar range from environment config."""
+
+    if not env_config:
+        return {
+            "table_name": DEFAULT_DATE_TABLE,
+            "start_date": DEFAULT_START_DATE,
+            "end_date": DEFAULT_END_DATE,
+        }
+
+    catalog = env_config["catalog"]
+    silver_schema = env_config["schemas"]["silver"]
+    silver_cfg = env_config.get("silver", {})
+
+    return {
+        "table_name": f"{catalog}.{silver_schema}.dim_date",
+        "start_date": silver_cfg.get("date_dimension_start", DEFAULT_START_DATE),
+        "end_date": silver_cfg.get("date_dimension_end", DEFAULT_END_DATE),
+    }
+
+
 def generate_date_dimension(
     spark: SparkSession,
     start_date: str = DEFAULT_START_DATE,

@@ -15,6 +15,17 @@ DEFAULT_MANIFEST_TABLE = (
     "insurance_catalog.dq_audit.processed_source_files"
 )
 
+
+def get_manifest_table(env_config: dict | None = None) -> str:
+    """Resolve the environment-specific processing manifest table."""
+
+    if not env_config:
+        return DEFAULT_MANIFEST_TABLE
+
+    catalog = env_config["catalog"]
+    dq_audit_schema = env_config["schemas"]["dq_audit"]
+    return f"{catalog}.{dq_audit_schema}.processed_source_files"
+
 SOURCE_FILE_COLUMN = "bronze_source_file"
 INGESTION_TIMESTAMP_COLUMN = "bronze_ingestion_timestamp"
 
@@ -27,9 +38,11 @@ def ensure_manifest_table(
     Create the processing manifest table if it does not exist.
     """
 
+    catalog, schema, _ = manifest_table.split(".")
+
     spark.sql(
-        """
-        CREATE SCHEMA IF NOT EXISTS insurance_catalog.dq_audit
+        f"""
+        CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`
         """
     )
 

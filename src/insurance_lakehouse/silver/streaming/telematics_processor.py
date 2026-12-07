@@ -340,13 +340,17 @@
 
 
 
+import json
 from typing import Any
 
-from pyspark.sql import DataFrame, SparkSession
+from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
 from insurance_lakehouse.common.logger import get_logger
-from insurance_lakehouse.silver.config_loader import load_configuration
+from insurance_lakehouse.silver.config_loader import (
+    load_configuration,
+    resolve_silver_target_table,
+)
 from insurance_lakehouse.silver.dq_engine import process_source_data
 from insurance_lakehouse.silver.quarantine_writer import write_quarantine
 from insurance_lakehouse.silver.audit_writer import write_audit_records
@@ -357,6 +361,84 @@ from insurance_lakehouse.silver.fact_processor import (
 
 
 logger = get_logger(__name__)
+
+
+def _resolve_checkpoint_txn_app_id(
+    spark: SparkSession,
+    base_app_id: str,
+    checkpoint_path: str | None,
+    target_table: str,
+) -> str:
+    """
+    Scope Delta txnAppId to the active checkpoint's stream UUID.
+
+    Prevents Delta Lake from silently skipping writes after a checkpoint reset
+    while preserving exact micro-batch idempotency across retries of the same
+    checkpoint.
+    """
+
+    if checkpoint_path:
+        metadata_path = f"{checkpoint_path.rstrip('/')}/metadata"
+        try:
+            rows = spark.read.text(metadata_path).limit(1).collect()
+            if rows and rows[0][0]:
+                metadata = json.loads(rows[0][0])
+                stream_id = metadata.get("id")
+                if stream_id:
+                    return f"{base_app_id}:{stream_id}"
+        except Exception:
+            logger.warning(
+                "Could not read stream UUID from checkpoint metadata '%s'; "
+                "falling back to target-scoped txnAppId.",
+                metadata_path,
+            )
+
+    return f"{base_app_id}:{target_table}"
+
+
+def _deduplicate_quarantine_records(quarantine_df: DataFrame) -> DataFrame:
+    """
+    Collapse duplicate Event Hub records in a streaming quarantine batch.
+
+    Replayed Bronze batches can emit multiple rows with the same
+    (eventhub_partition, eventhub_offset), which would otherwise fail
+    idempotent quarantine MERGE validation.
+    """
+
+    key_available = (
+        F.col("eventhub_partition").isNotNull()
+        & F.col("eventhub_offset").isNotNull()
+        & (F.length(F.trim(F.col("eventhub_partition").cast("string"))) > 0)
+        & (F.length(F.trim(F.col("eventhub_offset").cast("string"))) > 0)
+    )
+
+    keyed_df = quarantine_df.filter(key_available)
+    unkeyed_df = quarantine_df.filter(~key_available).dropDuplicates()
+
+    order_cols = []
+    if "bronze_ingestion_timestamp" in quarantine_df.columns:
+        order_cols.append(F.col("bronze_ingestion_timestamp").desc_nulls_last())
+    if "raw_ingestion_timestamp" in quarantine_df.columns:
+        order_cols.append(F.col("raw_ingestion_timestamp").desc_nulls_last())
+    if "eventhub_enqueued_time" in quarantine_df.columns:
+        order_cols.append(F.col("eventhub_enqueued_time").desc_nulls_last())
+
+    if order_cols:
+        window_spec = Window.partitionBy(
+            "eventhub_partition", "eventhub_offset"
+        ).orderBy(*order_cols)
+        deduped_keyed_df = (
+            keyed_df
+            .withColumn("_quarantine_dedup_rn", F.row_number().over(window_spec))
+            .filter(F.col("_quarantine_dedup_rn") == 1)
+            .drop("_quarantine_dedup_rn")
+        )
+    else:
+        deduped_keyed_df = keyed_df.dropDuplicates(
+            ["eventhub_partition", "eventhub_offset"]
+        )
+
+    return deduped_keyed_df.unionByName(unkeyed_df)
 
 
 def _process_telematics_micro_batch(
@@ -455,8 +537,20 @@ def _process_telematics_micro_batch(
                 quarantine_count,
             )
 
+            quarantine_to_write = _deduplicate_quarantine_records(quarantine_df)
+            deduped_quarantine_count = quarantine_to_write.count()
+
+            if deduped_quarantine_count < quarantine_count:
+                logger.warning(
+                    "Collapsed %s duplicate quarantine records in micro-batch %s "
+                    "(remaining=%s).",
+                    quarantine_count - deduped_quarantine_count,
+                    batch_reference,
+                    deduped_quarantine_count,
+                )
+
             write_quarantine(
-                quarantine_df=quarantine_df,
+                quarantine_df=quarantine_to_write,
                 config=source_config,
                 batch_id=batch_reference,
                 record_key_columns=[
@@ -472,7 +566,7 @@ def _process_telematics_micro_batch(
                     "table",
                     "configured quarantine table",
                 ),
-                quarantine_count,
+                deduped_quarantine_count,
             )
 
         else:
@@ -667,13 +761,20 @@ def _process_telematics_micro_batch(
         # 11. Append-only Delta write
         # --------------------------------------------------
 
-        target_table = (
-            f"insurance_catalog.silver.{target_config['name']}"
+        target_table = resolve_silver_target_table(
+            source_config=source_config,
+            target_config=target_config,
         )
 
-        transaction_app_id = streaming_config[
+        base_app_id = streaming_config[
             "transaction_app_id"
         ]
+        transaction_app_id = _resolve_checkpoint_txn_app_id(
+            spark=batch_df.sparkSession,
+            base_app_id=base_app_id,
+            checkpoint_path=streaming_config.get("checkpoint_path"),
+            target_table=target_table,
+        )
 
         logger.info(
             "Starting append-only fact processing: "
@@ -749,9 +850,28 @@ def _process_telematics_micro_batch(
         raise
 
 
+def _build_telematics_stream(
+    spark: SparkSession,
+    raw_table: str,
+    streaming_config: dict[str, Any],
+) -> DataFrame:
+    """Initialize Bronze Telematics stream with Delta delete/change options."""
+
+    reader = spark.readStream
+
+    if streaming_config.get("ignore_deletes", True):
+        reader = reader.option("ignoreDeletes", "true")
+
+    if streaming_config.get("skip_change_commits", False):
+        reader = reader.option("skipChangeCommits", "true")
+
+    return reader.table(raw_table)
+
+
 def run_silver_telematics_streaming(
     spark: SparkSession,
     config_directory: str | None = None,
+    config: dict[str, Any] | None = None,
 ) -> None:
     """
     Run the Silver Telematics streaming pipeline.
@@ -764,6 +884,7 @@ def run_silver_telematics_streaming(
     source_config = load_configuration(
         "telematics",
         config_directory=config_directory,
+        env_config=config,
     )
 
     if source_config["source"]["source_type"].upper() != "STREAMING":
@@ -800,14 +921,20 @@ def run_silver_telematics_streaming(
 
     logger.info("Source table: %s", raw_table)
 
-    target_table = (
-        f"insurance_catalog.silver.{target_config['name']}"
+    target_table = resolve_silver_target_table(
+        source_config=source_config,
+        target_config=target_config,
+        env_config=config,
     )
 
     logger.info("Target table: %s", target_table)
     logger.info("Checkpoint: %s", checkpoint_path)
 
-    raw_stream = spark.readStream.table(raw_table)
+    raw_stream = _build_telematics_stream(
+        spark=spark,
+        raw_table=raw_table,
+        streaming_config=streaming_config,
+    )
 
     logger.info(
         "Bronze Telematics streaming DataFrame initialized."
@@ -834,11 +961,17 @@ def run_silver_telematics_streaming(
         writer = writer.trigger(availableNow=True)
 
     else:
+        trigger_interval = (
+            (config or {}).get("silver", {}).get("streaming_trigger_interval")
+            or streaming_config.get("trigger_interval")
+            or "30 seconds"
+        )
         logger.info(
-            "Streaming trigger configured: processingTime=30 seconds"
+            "Streaming trigger configured: processingTime=%s",
+            trigger_interval,
         )
         writer = writer.trigger(
-            processingTime="30 seconds"
+            processingTime=trigger_interval
         )
 
     logger.info(

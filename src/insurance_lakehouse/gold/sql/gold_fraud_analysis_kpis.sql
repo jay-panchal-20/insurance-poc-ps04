@@ -1,12 +1,12 @@
 
-CREATE OR REPLACE VIEW insurance_catalog.gold.gold_fraud_analysis_kpis AS
+CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_fraud_analysis_kpis AS
 
 WITH policy_vehicle AS (
     SELECT
         policy_sk,
         vehicle_sk,
         coverage_amount
-    FROM insurance_catalog.silver.fact_policy
+    FROM ${catalog}.${silver_schema}.fact_policy
 ),
 
 telematics_daily AS (
@@ -23,7 +23,7 @@ telematics_daily AS (
             CASE WHEN harsh_acceleration = TRUE THEN 1 ELSE 0 END
         ) AS harsh_acceleration_events
 
-    FROM insurance_catalog.silver.fact_telematics
+    FROM ${catalog}.${silver_schema}.fact_telematics
     GROUP BY
         vehicle_sk,
         event_date_sk
@@ -56,12 +56,12 @@ claim_analysis AS (
         COALESCE(t.harsh_acceleration_events, 0)
             AS harsh_acceleration_events
 
-    FROM insurance_catalog.silver.fact_claim c
+    FROM ${catalog}.${silver_schema}.fact_claim c
 
     LEFT JOIN policy_vehicle pv
         ON c.policy_sk = pv.policy_sk
 
-    LEFT JOIN insurance_catalog.silver.dim_date d
+    LEFT JOIN ${catalog}.${silver_schema}.dim_date d
         ON c.incident_date_sk = d.date_sk
 
     LEFT JOIN telematics_daily t

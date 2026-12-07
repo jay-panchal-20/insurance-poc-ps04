@@ -11,7 +11,7 @@ resources:
             entry_point: main
             parameters:
               - --environment
-              - dev
+              - ${var.environment}
               - --process
               - silver_streaming
 
