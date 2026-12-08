@@ -1,7 +1,13 @@
 
 from pyspark.sql import functions as F
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    bind_log_context,
+    get_logger,
+    log_stream_result,
+    reset_log_context,
+)
 from insurance_lakehouse.ingestion.schema_manager import load_spark_schema
 from insurance_lakehouse.ingestion.bronze_writer import write_to_bronze
 
@@ -15,7 +21,9 @@ def process_telematics(spark, source_config: dict) -> None:
     structured records into the Bronze Delta table.
     """
 
-    logger.info("Starting Telematics Bronze processing")
+    clock = StageClock()
+    tokens = bind_log_context(layer="BRONZE", source="TELEMATICS")
+    logger.info("Processing started")
 
     # --------------------------------------------------
     # 1. Read configuration
@@ -109,12 +117,29 @@ def process_telematics(spark, source_config: dict) -> None:
         trigger_available_now=True
     )
 
-    query.awaitTermination()
-
-    logger.info(
-        "Telematics Bronze processing completed: %s",
-        target_table
-    )
+    try:
+        logger.info("Source: %s", raw_table)
+        logger.info("Target: %s", target_table)
+        logger.info("Checkpoint: %s", checkpoint_path)
+        try:
+            query.awaitTermination()
+        except Exception:
+            logger.exception(
+                "Processing failed after %.2f seconds",
+                clock.elapsed,
+            )
+            raise
+        log_stream_result(
+            query,
+            layer="BRONZE",
+            source="TELEMATICS",
+            target=target_table,
+            checkpoint=checkpoint_path,
+            duration_seconds=clock.elapsed,
+            origin=raw_table,
+        )
+    finally:
+        reset_log_context(tokens)
 
 
 def run_telematics_processing(spark, config: dict) -> None:

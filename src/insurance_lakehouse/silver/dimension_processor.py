@@ -1,5 +1,5 @@
 
-import logging
+from insurance_lakehouse.common.logger import get_logger
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
@@ -12,7 +12,7 @@ from insurance_lakehouse.silver.transformations import (
     apply_attribute_mapping
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def validate_dimension_config(target_config: dict) -> None:

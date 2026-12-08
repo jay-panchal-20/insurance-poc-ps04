@@ -8,7 +8,14 @@ from pyspark.sql.types import (
     DateType
 )
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    bind_log_context,
+    get_logger,
+    log_pipeline_summary,
+    log_stream_result,
+    reset_log_context,
+)
 from insurance_lakehouse.ingestion.bronze_writer import write_to_bronze
 
 
@@ -159,8 +166,6 @@ def process_cdc_table(
     data_schema
 ):
 
-    logger.info("Starting CDC processing for %s", source_table)
-
     raw_table = source_config["raw_table"]
 
     checkpoint_root = source_config["bronze_checkpoint_root"]
@@ -191,13 +196,32 @@ def process_cdc_table(
         trigger_available_now=True
     )
 
-    query.awaitTermination()
-
-    logger.info(
-        "CDC processing completed: %s -> %s",
-        source_table,
-        target_table
-    )
+    clock = StageClock()
+    tokens = bind_log_context(layer="BRONZE", source=source_table.upper())
+    try:
+        logger.info("Processing started")
+        logger.info("Source: %s", raw_table)
+        logger.info("Target: %s", target_table)
+        logger.info("Checkpoint: %s", checkpoint_path)
+        try:
+            query.awaitTermination()
+        except Exception:
+            logger.exception(
+                "Processing failed after %.2f seconds",
+                clock.elapsed,
+            )
+            raise
+        log_stream_result(
+            query,
+            layer="BRONZE",
+            source=source_table.upper(),
+            target=target_table,
+            checkpoint=checkpoint_path,
+            duration_seconds=clock.elapsed,
+            origin=raw_table,
+        )
+    finally:
+        reset_log_context(tokens)
 
 
 # ============================================================
@@ -206,6 +230,7 @@ def process_cdc_table(
 
 def run_cdc_processing(spark, config: dict):
 
+    clock = StageClock()
     logger.info("CDC Bronze processing started")
 
     cdc_config = config["sources"]["cdc"]
@@ -239,4 +264,9 @@ def run_cdc_processing(spark, config: dict):
             data_schema=get_payment_schema()
         )
 
-    logger.info("CDC Bronze processing completed")
+    log_pipeline_summary(
+        pipeline="BRONZE CDC",
+        status="SUCCESS",
+        duration_seconds=clock.elapsed,
+        details=["Sources: CLAIM, PREMIUM PAYMENT"],
+    )

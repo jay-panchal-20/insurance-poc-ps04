@@ -1,18 +1,22 @@
 
 from __future__ import annotations
 
-import logging
 from dataclasses import dataclass
 from typing import Any
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
+from insurance_lakehouse.common.logger import (
+    bind_log_context,
+    get_logger,
+    reset_log_context,
+)
 from insurance_lakehouse.silver.rule_evaluator import (
     evaluate_data_quality,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 @dataclass
@@ -366,11 +370,20 @@ def process_source_data(
         )
 
     source_name = config["source"]["name"]
+    tokens = bind_log_context(layer="DQ", source=source_name.upper())
+    try:
+        return _process_source_data_body(source_df, config, source_name)
+    finally:
+        reset_log_context(tokens)
 
-    logger.info(
-        "Starting data quality processing for %s",
-        source_name,
-    )
+
+def _process_source_data_body(
+    source_df: DataFrame,
+    config: dict[str, Any],
+    source_name: str,
+) -> DQResult:
+
+    logger.info("DQ evaluation started")
 
     dq_config = config.get(
         "data_quality",
@@ -448,13 +461,25 @@ def process_source_data(
             "Check the DQ evaluator and RI joins."
         )
 
-    logger.info(
-        "DQ completed: source=%s, total=%s, valid=%s, quarantined=%s",
-        source_name,
-        source_count,
-        valid_count,
-        quarantine_count,
+    rules = dq_config.get("rules", []) if isinstance(dq_config, dict) else []
+    enabled_rules = [rule for rule in rules if rule.get("enabled", True)]
+    critical_rules = sum(
+        1 for rule in enabled_rules if str(rule.get("severity", "")).upper() == "CRITICAL"
     )
+    warning_rules = sum(
+        1 for rule in enabled_rules if str(rule.get("severity", "")).upper() == "WARNING"
+    )
+
+    logger.info("Total input records: %s", source_count)
+    logger.info("Valid records: %s", valid_count)
+    logger.info("Quarantined records: %s", quarantine_count)
+    logger.info(
+        "Rules configured: %s (critical definitions: %s, warning definitions: %s)",
+        len(enabled_rules),
+        critical_rules,
+        warning_rules,
+    )
+    logger.info("DQ evaluation completed")
 
     return DQResult(
         valid_records=valid_df,

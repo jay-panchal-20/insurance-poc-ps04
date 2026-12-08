@@ -1,10 +1,16 @@
 from __future__ import annotations
 
-import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from insurance_lakehouse.common.config_loader import load_config
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_context,
+    log_pipeline_banner,
+    log_pipeline_summary,
+)
 from insurance_lakehouse.gold.gold_processor import (
     execute_gold_sql,
 )
@@ -13,7 +19,7 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def run_gold_processing(
@@ -21,11 +27,11 @@ def run_gold_processing(
     config: dict[str, Any] | None = None,
 ) -> dict:
 
-    logger.info("========================================")
-    logger.info("GOLD LAYER PROCESSING STARTED")
-    logger.info("========================================")
-
     resolved_config = config if config is not None else load_config("dev")
+    environment = resolved_config.get("environment", "dev")
+    clock = StageClock()
+    with log_context(layer="GOLD", source="PIPELINE", environment=environment):
+        log_pipeline_banner(pipeline="GOLD", environment=environment)
     catalog = resolved_config["catalog"]
     gold_schema = resolved_config["schemas"]["gold"]
 
@@ -92,11 +98,18 @@ def run_gold_processing(
                 raise
 
     finally:
-
-        logger.info("========================================")
-        logger.info("GOLD PROCESSING RESULTS: %s", results)
-        logger.info("========================================")
-
-    logger.info("GOLD LAYER PROCESSING COMPLETED")
+        successful = sum(1 for item in results.values() if item.get("status") == "SUCCESS")
+        failed = sum(1 for item in results.values() if item.get("status") == "FAILED")
+        status = "FAILED" if failed else "SUCCESS"
+        log_pipeline_summary(
+            pipeline="GOLD",
+            status=status,
+            duration_seconds=clock.elapsed,
+            details=[
+                f"Total Views: {len(results)}",
+                f"Successful Views: {successful}",
+                f"Failed Views: {failed}",
+            ],
+        )
 
     return results

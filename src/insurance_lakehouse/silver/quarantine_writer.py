@@ -1,11 +1,12 @@
 
-import logging
 from functools import reduce
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-logger = logging.getLogger(__name__)
+from insurance_lakehouse.common.logger import get_logger, log_context
+
+logger = get_logger(__name__)
 
 
 def write_quarantine(
@@ -39,6 +40,12 @@ def write_quarantine(
     source_name = config["source"]["name"]
     source_table = config["source"]["table"]
     target_table = quarantine_config["table"]
+
+    with log_context(layer="QUARANTINE", source=source_name.upper()):
+        logger.info("Quarantine write started")
+        logger.info("Source table: %s", source_table)
+        logger.info("Quarantine table: %s", target_table)
+        logger.info("Batch ID: %s", batch_id)
 
     # --------------------------------------------------
     # 1. Validate identity columns
@@ -207,11 +214,8 @@ def write_quarantine(
         .execute()
     )
 
-    logger.info(
-        "Quarantine write completed: source=%s, table=%s",
-        source_name,
-        target_table,
-    )
+    logger.info("Quarantine table: %s", target_table)
+    logger.info("Quarantine write completed")
 
 
 def spark_table_exists(

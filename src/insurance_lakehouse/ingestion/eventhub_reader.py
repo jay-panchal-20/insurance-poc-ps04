@@ -1,7 +1,12 @@
-
 from pyspark.sql import functions as F
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    bind_log_context,
+    get_logger,
+    log_stream_result,
+    reset_log_context,
+)
 from insurance_lakehouse.common.secrets import resolve_secret
 
 
@@ -32,89 +37,87 @@ def ingest_eventhub_to_raw(
     raw_table = source_config["raw_table"]
     checkpoint_path = source_config["raw_checkpoint_path"]
 
-    logger.info(
-        "Starting Event Hub ingestion: %s",
-        source_name
-    )
+    clock = StageClock()
+    tokens = bind_log_context(layer="RAW", source=source_name.upper())
+    try:
+        logger.info("Processing started")
+        logger.info("Event Hub namespace: %s", namespace)
+        logger.info("Event Hub: %s", eventhub_name)
+        logger.info("Target: %s", raw_table)
+        logger.info("Checkpoint: %s", checkpoint_path)
+        logger.info("Trigger: availableNow")
 
-    # --------------------------------------------------
-    # 1. Retrieve Event Hub connection string securely
-    # --------------------------------------------------
-
-    connection_string = source_config.get("connection_string") or resolve_secret(
-        secret_scope=secret_scope,
-        secret_key=secret_key,
-        env_var=source_config.get("env_var"),
-        spark=spark,
-    )
-
-    # --------------------------------------------------
-    # 2. Configure Kafka connection
-    # --------------------------------------------------
-
-    kafka_options = {
-        "kafka.bootstrap.servers": (
-            f"{namespace}.servicebus.windows.net:9093"
-        ),
-        "subscribe": eventhub_name,
-        "kafka.security.protocol": "SASL_SSL",
-        "kafka.sasl.mechanism": "PLAIN",
-        "kafka.sasl.jaas.config": (
-            'kafkashaded.org.apache.kafka.common.security.plain.'
-            'PlainLoginModule required '
-            'username="$ConnectionString" '
-            f'password="{connection_string}";'
-        ),
-        "startingOffsets": source_config.get(
-            "starting_offsets", "earliest"
+        connection_string = source_config.get("connection_string") or resolve_secret(
+            secret_scope=secret_scope,
+            secret_key=secret_key,
+            env_var=source_config.get("env_var"),
+            spark=spark,
         )
-    }
 
-    # --------------------------------------------------
-    # 3. Read Event Hub messages
-    # --------------------------------------------------
+        kafka_options = {
+            "kafka.bootstrap.servers": (
+                f"{namespace}.servicebus.windows.net:9093"
+            ),
+            "subscribe": eventhub_name,
+            "kafka.security.protocol": "SASL_SSL",
+            "kafka.sasl.mechanism": "PLAIN",
+            "kafka.sasl.jaas.config": (
+                'kafkashaded.org.apache.kafka.common.security.plain.'
+                'PlainLoginModule required '
+                'username="$ConnectionString" '
+                f'password="{connection_string}";'
+            ),
+            "startingOffsets": source_config.get(
+                "starting_offsets", "earliest"
+            )
+        }
 
-    eventhub_stream = (
-        spark.readStream
-        .format("kafka")
-        .options(**kafka_options)
-        .load()
-    )
+        eventhub_stream = (
+            spark.readStream
+            .format("kafka")
+            .options(**kafka_options)
+            .load()
+        )
 
-    # --------------------------------------------------
-    # 4. Select raw payload and metadata
-    # --------------------------------------------------
-
-    raw_df = (
-        eventhub_stream
-        .select(
-            F.col("value").cast("string").alias("value"),
-            F.col("timestamp").alias("eventhub_enqueued_time"),
-            F.col("partition").alias("eventhub_partition"),
-            F.col("offset").alias("eventhub_offset"),
-            F.current_timestamp().alias(
-                "raw_ingestion_timestamp"
+        raw_df = (
+            eventhub_stream
+            .select(
+                F.col("value").cast("string").alias("value"),
+                F.col("timestamp").alias("eventhub_enqueued_time"),
+                F.col("partition").alias("eventhub_partition"),
+                F.col("offset").alias("eventhub_offset"),
+                F.current_timestamp().alias(
+                    "raw_ingestion_timestamp"
+                )
             )
         )
-    )
 
-    # --------------------------------------------------
-    # 5. Append to managed Raw Delta table
-    # --------------------------------------------------
+        query = (
+            raw_df.writeStream
+            .format("delta")
+            .outputMode("append")
+            .option("checkpointLocation", checkpoint_path)
+            .trigger(availableNow=True)
+            .toTable(raw_table)
+        )
 
-    query = (
-        raw_df.writeStream
-        .format("delta")
-        .outputMode("append")
-        .option("checkpointLocation", checkpoint_path)
-        .trigger(availableNow=True)
-        .toTable(raw_table)
-    )
+        try:
+            query.awaitTermination()
+        except Exception:
+            logger.exception(
+                "Processing failed after %.2f seconds",
+                clock.elapsed,
+            )
+            raise
 
-    query.awaitTermination()
-
-    logger.info(
-        "Event Hub ingestion completed. Source: %s | Target: %s",
-        source_name,
-        raw_table
-    )
+        log_stream_result(
+            query,
+            layer="RAW",
+            source=source_name.upper(),
+            target=raw_table,
+            checkpoint=checkpoint_path,
+            duration_seconds=clock.elapsed,
+            origin=eventhub_name,
+        )
+    finally:
+        reset_log_context(tokens)

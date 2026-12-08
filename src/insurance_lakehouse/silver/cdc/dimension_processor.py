@@ -1,7 +1,7 @@
 
 from __future__ import annotations
 
-import logging
+from insurance_lakehouse.common.logger import get_logger
 from typing import Any
 
 from pyspark.sql import DataFrame, Window
@@ -15,7 +15,7 @@ from insurance_lakehouse.silver.transformations import (
 )
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 # ---------------------------------------------------------------------

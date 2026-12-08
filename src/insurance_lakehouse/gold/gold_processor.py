@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import logging
 import re
 import time
 from pathlib import Path
@@ -8,12 +7,13 @@ from typing import TYPE_CHECKING, Any
 
 from insurance_lakehouse.common.config_loader import load_config
 from insurance_lakehouse.common.exceptions import ConfigurationError
+from insurance_lakehouse.common.logger import get_logger, log_context
 
 if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _SQL_TOKEN_PATTERN = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
 
@@ -73,22 +73,31 @@ def execute_gold_sql(
 
     sql_query = render_gold_sql(sql_path=sql_path, config=config)
 
-    logger.info(
-        "Executing Gold SQL file: %s",
-        sql_path.name
+    view_match = re.search(
+        r"CREATE\s+OR\s+REPLACE\s+VIEW\s+([^\s(]+)",
+        sql_query,
+        flags=re.IGNORECASE,
     )
+    view_name = view_match.group(1) if view_match else sql_path.stem
+    source_name = sql_path.stem.upper()
 
-    spark.sql(sql_query)
+    with log_context(layer="GOLD", source=source_name):
+        logger.info("SQL execution started")
+        logger.info("SQL file: %s", sql_path.name)
+        logger.info("Target: %s", view_name)
+        try:
+            spark.sql(sql_query)
+        except Exception:
+            duration = round(time.perf_counter() - start_time, 2)
+            logger.exception("SQL execution failed after %.2f seconds", duration)
+            raise
 
-    duration = round(
-        time.perf_counter() - start_time,
-        2
-    )
+        duration = round(
+            time.perf_counter() - start_time,
+            2
+        )
 
-    logger.info(
-        "Successfully executed %s in %.2f seconds",
-        sql_path.name,
-        duration
-    )
+        logger.info("View created successfully")
+        logger.info("Execution completed in %.2f seconds", duration)
 
     return duration

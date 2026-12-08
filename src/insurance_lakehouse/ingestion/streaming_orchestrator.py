@@ -1,5 +1,11 @@
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_context,
+    log_pipeline_banner,
+    log_pipeline_summary,
+)
 
 from insurance_lakehouse.ingestion.cdc_processor import (
     run_cdc_processing
@@ -22,7 +28,10 @@ def run_streaming_bronze_ingestion(spark, config: dict) -> None:
     Both processors read from existing Raw Delta tables.
     """
 
-    logger.info("Streaming Bronze ingestion started")
+    environment = config.get("environment", "-")
+    clock = StageClock()
+    with log_context(layer="BRONZE", source="STREAMING", environment=environment):
+        log_pipeline_banner(pipeline="BRONZE STREAMING", environment=environment)
 
     sources = config.get("sources", {})
 
@@ -58,7 +67,12 @@ def run_streaming_bronze_ingestion(spark, config: dict) -> None:
 
     logger.info("Telematics Bronze processing completed")
 
-    logger.info("Streaming Bronze ingestion completed successfully")
+    log_pipeline_summary(
+        pipeline="BRONZE STREAMING",
+        status="SUCCESS",
+        duration_seconds=clock.elapsed,
+        details=["Sources: CDC, TELEMATICS", "Successful Sources: 2", "Failed Sources: 0"],
+    )
 
 
 

@@ -1,6 +1,6 @@
 
 import json
-import logging
+from insurance_lakehouse.common.logger import get_logger
 import re
 from pathlib import Path
 from typing import Any
@@ -10,7 +10,7 @@ from insurance_lakehouse.common.exceptions import (
     ConfigurationError as BaseConfigurationError,
 )
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 _TEMPLATE_TOKEN_PATTERN = re.compile(r"\$\{([A-Za-z0-9_]+)\}")
 

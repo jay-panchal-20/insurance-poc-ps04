@@ -6,7 +6,11 @@ from typing import Any
 
 from pyspark.sql import SparkSession
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_pipeline_summary,
+)
 
 from insurance_lakehouse.silver.config_loader import (
     load_configuration,
@@ -165,9 +169,8 @@ def run_cdc_processing(
     dimension and fact processors complete successfully.
     """
 
-    logger.info("========================================")
+    clock = StageClock()
     logger.info("CDC SILVER PROCESSING STARTED")
-    logger.info("========================================")
 
     # -------------------------------------------------------------
     # 1. Load and validate configuration.
@@ -515,16 +518,21 @@ def run_cdc_processing(
         "status": processing_status,
     }
 
-    logger.info("========================================")
-    logger.info("CDC SILVER PROCESSING COMPLETED")
-    logger.info("Source: %s", source_name)
-    logger.info("Valid events: %s", valid_count)
-    logger.info("Quarantined events: %s", quarantined_count)
-    logger.info("Processed events: %s", processed_event_count)
-    logger.info("Dimension results: %s", dimension_counts)
-    logger.info("Fact results: %s", fact_counts)
-    logger.info("Status: %s", processing_status)
-    logger.info("========================================")
+    log_pipeline_summary(
+        pipeline=f"SILVER CDC {source_name.upper()}",
+        status=processing_status,
+        duration_seconds=clock.elapsed,
+        details=[
+            f"Source: {source_name.upper()}",
+            f"Input: {source_count}",
+            f"Unprocessed: {pending_count}",
+            f"Valid: {valid_count}",
+            f"Quarantined: {quarantined_count}",
+            f"Processed events: {processed_event_count}",
+            f"Dimension results: {dimension_counts}",
+            f"Fact results: {fact_counts}",
+        ],
+    )
 
     return result
 
@@ -548,9 +556,8 @@ def run_silver_cdc_processing(
         "premium_payment_cdc",
     )
 
-    logger.info("========================================")
+    workflow_clock = StageClock()
     logger.info("SILVER CDC WORKFLOW STARTED")
-    logger.info("========================================")
 
     source_results = {}
 
@@ -591,11 +598,24 @@ def run_silver_cdc_processing(
         "sources": source_results,
     }
 
-    logger.info("========================================")
-    logger.info("SILVER CDC WORKFLOW COMPLETED")
-    logger.info("Overall status: %s", overall_status)
-    logger.info("Source results: %s", source_results)
-    logger.info("========================================")
+    details = [f"Total Sources: {len(source_results)}"]
+    for name, result in source_results.items():
+        details.extend(
+            [
+                f"Source: {name.upper()}",
+                f"Input: {result.get('source_count', 0)}",
+                f"Valid: {result.get('valid_events', 0)}",
+                f"Quarantined: {result.get('quarantined_events', 0)}",
+                f"Processed events: {result.get('processed_events', 0)}",
+                f"Status: {result.get('status', '-')}",
+            ]
+        )
+    log_pipeline_summary(
+        pipeline="SILVER CDC",
+        status=overall_status,
+        duration_seconds=workflow_clock.elapsed,
+        details=details,
+    )
 
     return summary
 

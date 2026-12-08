@@ -346,7 +346,12 @@ from typing import Any
 from pyspark.sql import DataFrame, SparkSession, Window
 from pyspark.sql import functions as F
 
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_pipeline_summary,
+    log_stream_result,
+)
 from insurance_lakehouse.silver.config_loader import (
     load_configuration,
     resolve_silver_target_table,
@@ -877,9 +882,8 @@ def run_silver_telematics_streaming(
     Run the Silver Telematics streaming pipeline.
     """
 
-    logger.info("========================================")
+    clock = StageClock()
     logger.info("SILVER TELEMATICS STREAMING STARTED")
-    logger.info("========================================")
 
     source_config = load_configuration(
         "telematics",
@@ -985,12 +989,33 @@ def run_silver_telematics_streaming(
         query.id,
     )
 
-    query.awaitTermination()
+    try:
+        query.awaitTermination()
+    except Exception:
+        logger.exception(
+            "Processing failed after %.2f seconds",
+            clock.elapsed,
+        )
+        log_pipeline_summary(
+            pipeline="SILVER TELEMATICS",
+            status="FAILED",
+            duration_seconds=clock.elapsed,
+            details=[f"Source table: {raw_table}", f"Target: {target_table}"],
+        )
+        raise
 
-    logger.info(
-        "Telematics Silver streaming query terminated successfully."
+    log_stream_result(
+        query,
+        layer="SILVER",
+        source="TELEMATICS",
+        target=target_table,
+        checkpoint=checkpoint_path,
+        duration_seconds=clock.elapsed,
+        origin=raw_table,
     )
-
-    logger.info("========================================")
-    logger.info("SILVER TELEMATICS STREAMING COMPLETED")
-    logger.info("========================================")
+    log_pipeline_summary(
+        pipeline="SILVER TELEMATICS",
+        status="SUCCESS",
+        duration_seconds=clock.elapsed,
+        details=[f"Source table: {raw_table}", f"Target: {target_table}"],
+    )

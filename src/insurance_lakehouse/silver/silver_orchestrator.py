@@ -1,10 +1,15 @@
 
-import logging
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from pyspark.sql import SparkSession
+
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_pipeline_summary,
+)
 
 from insurance_lakehouse.silver.config_loader import (
     load_configuration,
@@ -35,7 +40,55 @@ from insurance_lakehouse.silver.processing_manifest import (
 )
 
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
+
+
+def _log_snapshot_summary(summary: dict[str, Any], duration_seconds: float) -> None:
+    """Format the snapshot result that processing already calculated."""
+
+    sources = summary.get("snapshot_sources", {})
+    details = [f"Total Sources: {len(sources)}"]
+    total_input = 0
+    total_valid = 0
+    total_quarantine = 0
+    successful = 0
+    failed = 0
+    for name, item in sources.items():
+        status = item.get("status", "-")
+        source_count = int(item.get("source_count") or 0)
+        valid_count = int(item.get("valid_count") or 0)
+        quarantine_count = int(item.get("quarantine_count") or 0)
+        total_input += source_count
+        total_valid += valid_count
+        total_quarantine += quarantine_count
+        if status in {"SUCCESS", "NO_NEW_DATA", "PENDING"}:
+            successful += 1
+        elif status == "FAILED":
+            failed += 1
+        details.extend(
+            [
+                f"Source: {name.upper()}",
+                f"Input: {source_count}",
+                f"Valid: {valid_count}",
+                f"Quarantined: {quarantine_count}",
+                f"Status: {status}",
+            ]
+        )
+    details.extend(
+        [
+            f"Successful Sources: {successful}",
+            f"Failed Sources: {failed}",
+            f"Total Input Records: {total_input}",
+            f"Total Valid Records: {total_valid}",
+            f"Total Quarantined Records: {total_quarantine}",
+        ]
+    )
+    log_pipeline_summary(
+        pipeline="SILVER SNAPSHOT",
+        status=summary.get("status", "SUCCESS"),
+        duration_seconds=duration_seconds,
+        details=details,
+    )
 
 
 DEFAULT_CONFIG_DIRECTORY = (
@@ -486,9 +539,8 @@ def run_silver_processing(
     CDC and streaming sources are intentionally excluded.
     """
 
-    logger.info("========================================")
+    clock = StageClock()
     logger.info("SILVER SNAPSHOT PROCESSING STARTED")
-    logger.info("========================================")
 
     configurations = _load_source_configurations(
         config_directory,
@@ -568,7 +620,7 @@ def run_silver_processing(
         logger.info(
             "No new snapshot data available. Skipping Silver transformations."
         )
-        logger.info("Silver snapshot processing summary: %s", summary)
+        _log_snapshot_summary(summary, clock.elapsed)
 
         return summary
 
@@ -619,14 +671,7 @@ def run_silver_processing(
         "facts": fact_counts,
     }
 
-    logger.info("========================================")
-    logger.info("SILVER SNAPSHOT PROCESSING COMPLETED")
-    logger.info("========================================")
-
-    logger.info(
-        "Silver snapshot processing summary: %s",
-        summary,
-    )
+    _log_snapshot_summary(summary, clock.elapsed)
 
     return summary
 

@@ -4,7 +4,14 @@ import argparse
 from pyspark.sql import SparkSession
 
 from insurance_lakehouse.common.config_loader import load_config
-from insurance_lakehouse.common.logger import get_logger
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    get_logger,
+    log_context,
+    log_pipeline_banner,
+    log_pipeline_summary,
+    new_run_id,
+)
 from insurance_lakehouse.common.exceptions import ConfigurationError
 
 from insurance_lakehouse.gold.gold_orchestrator import (
@@ -140,6 +147,19 @@ def main():
         )
 
         logger.info("Configuration loaded successfully")
+        run_id = new_run_id()
+        pipeline_clock = StageClock()
+        with log_context(
+            layer="APP",
+            source=args.process.upper(),
+            environment=config["environment"],
+            run_id=run_id,
+        ):
+            log_pipeline_banner(
+            pipeline=args.process.upper(),
+            environment=config["environment"],
+            run_id=run_id,
+        )
 
         # --------------------------------------------------
         # 3. Initialize Spark
@@ -310,6 +330,11 @@ def main():
                 result
             )
 
+        log_pipeline_summary(
+            pipeline=args.process.upper(),
+            status="SUCCESS",
+            duration_seconds=pipeline_clock.elapsed,
+        )
         logger.info(
             "Selected process completed successfully"
         )
@@ -330,6 +355,12 @@ def main():
         logger.exception(
             "Insurance Lakehouse execution failed"
         )
+        if "pipeline_clock" in locals():
+            log_pipeline_summary(
+                pipeline=args.process.upper(),
+                status="FAILED",
+                duration_seconds=pipeline_clock.elapsed,
+            )
         raise
 
 

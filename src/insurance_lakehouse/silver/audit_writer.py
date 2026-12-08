@@ -1,10 +1,10 @@
 
-import logging
+from insurance_lakehouse.common.logger import get_logger
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
-logger = logging.getLogger(__name__)
+logger = get_logger(__name__)
 
 
 def _merge_delta_table(

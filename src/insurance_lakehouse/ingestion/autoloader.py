@@ -1,5 +1,16 @@
 from pyspark.sql import functions as F
 
+from insurance_lakehouse.common.logger import (
+    StageClock,
+    bind_log_context,
+    get_logger,
+    log_stream_result,
+    reset_log_context,
+)
+
+
+logger = get_logger(__name__)
+
 
 def ingest_with_autoloader(spark, source_name: str, source_config: dict) -> None:
     """
@@ -7,10 +18,6 @@ def ingest_with_autoloader(spark, source_name: str, source_config: dict) -> None
 
     Supports JSON and CSV sources.
     """
-
-    # --------------------------------------------------
-    # 1. Read source configuration
-    # --------------------------------------------------
 
     source_type = source_config["source_type"]
     file_format = source_config["format"].lower()
@@ -30,91 +37,92 @@ def ingest_with_autoloader(spark, source_name: str, source_config: dict) -> None
             f"Unsupported Auto Loader format: {file_format}"
         )
 
-    print("=" * 60)
-    print(f"AUTO LOADER STARTED: {source_name.upper()}")
-    print("=" * 60)
+    clock = StageClock()
+    tokens = bind_log_context(layer="BRONZE", source=source_name.upper())
+    try:
+        logger.info("Processing started")
+        logger.info("Source path: %s", source_path)
+        logger.info("File format: %s", file_format)
+        logger.info("Target: %s", target_table)
+        logger.info("Checkpoint: %s", checkpoint_path)
+        logger.info("Schema location: %s", schema_path)
+        logger.info("Trigger: availableNow")
 
-    # --------------------------------------------------
-    # 2. Configure Auto Loader
-    # --------------------------------------------------
-
-    reader = (
-        spark.readStream
-        .format("cloudFiles")
-        .option("cloudFiles.format", file_format)
-        .option("cloudFiles.schemaLocation", schema_path)
-        .option(
-            "cloudFiles.inferColumnTypes",
-            str(source_config.get("infer_column_types", True)).lower()
-        )
-        .option(
-            "cloudFiles.schemaEvolutionMode",
-            source_config.get("schema_evolution_mode", "addNewColumns")
-        )
-    )
-
-    # --------------------------------------------------
-    # 3. Apply format-specific options
-    # --------------------------------------------------
-
-    if file_format == "json":
-        reader = reader.option(
-            "multiLine",
-            str(source_config.get("multiline", False)).lower()
-        )
-
-    elif file_format == "csv":
         reader = (
-            reader
+            spark.readStream
+            .format("cloudFiles")
+            .option("cloudFiles.format", file_format)
+            .option("cloudFiles.schemaLocation", schema_path)
             .option(
-                "header",
-                str(source_config.get("header", True)).lower()
+                "cloudFiles.inferColumnTypes",
+                str(source_config.get("infer_column_types", True)).lower()
             )
             .option(
+                "cloudFiles.schemaEvolutionMode",
+                source_config.get("schema_evolution_mode", "addNewColumns")
+            )
+        )
+
+        if file_format == "json":
+            reader = reader.option(
                 "multiLine",
                 str(source_config.get("multiline", False)).lower()
             )
+
+        elif file_format == "csv":
+            reader = (
+                reader
+                .option(
+                    "header",
+                    str(source_config.get("header", True)).lower()
+                )
+                .option(
+                    "multiLine",
+                    str(source_config.get("multiline", False)).lower()
+                )
+            )
+
+        source_df = reader.load(source_path)
+
+        bronze_df = (
+            source_df
+            .withColumn(
+                "bronze_ingestion_timestamp",
+                F.current_timestamp()
+            )
+            .withColumn(
+                "bronze_source_file",
+                F.col("_metadata.file_name")
+            )
         )
 
-    # --------------------------------------------------
-    # 4. Read incoming files
-    # --------------------------------------------------
-
-    source_df = reader.load(source_path)
-
-    # --------------------------------------------------
-    # 5. Add Bronze metadata
-    # --------------------------------------------------
-
-    bronze_df = (
-        source_df
-        .withColumn(
-            "bronze_ingestion_timestamp",
-            F.current_timestamp()
+        query = (
+            bronze_df.writeStream
+            .format("delta")
+            .outputMode("append")
+            .option("checkpointLocation", checkpoint_path)
+            .option("mergeSchema", "true")
+            .trigger(availableNow=True)
+            .toTable(target_table)
         )
-        .withColumn(
-            "bronze_source_file",
-            F.col("_metadata.file_name")
+
+        try:
+            query.awaitTermination()
+        except Exception:
+            logger.exception(
+                "Processing failed after %.2f seconds",
+                clock.elapsed,
+            )
+            raise
+
+        log_stream_result(
+            query,
+            layer="BRONZE",
+            source=source_name.upper(),
+            target=target_table,
+            checkpoint=checkpoint_path,
+            duration_seconds=clock.elapsed,
+            origin=source_path,
         )
-    )
-
-    # --------------------------------------------------
-    # 6. Write to managed Bronze Delta table
-    # --------------------------------------------------
-
-    query = (
-        bronze_df.writeStream
-        .format("delta")
-        .outputMode("append")
-        .option("checkpointLocation", checkpoint_path)
-        .option("mergeSchema", "true")
-        .trigger(availableNow=True)
-        .toTable(target_table)
-    )
-
-    query.awaitTermination()
-
-    print(f"[SUCCESS] Source: {source_name}")
-    print(f"[SUCCESS] Target: {target_table}")
-    print("[SUCCESS] Auto Loader ingestion completed.")
-    print("=" * 60)
+    finally:
+        reset_log_context(tokens)
