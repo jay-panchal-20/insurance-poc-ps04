@@ -1,4 +1,3 @@
-
 CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_product_performance_kpis AS
 
 WITH policy_base AS (
@@ -17,31 +16,37 @@ WITH policy_base AS (
 
     INNER JOIN ${catalog}.${silver_schema}.dim_product dp
         ON p.product_sk = dp.product_sk
+
+    WHERE dp.product_sk <> -1
 ),
 
 claim_by_policy AS (
     SELECT
-        policy_sk,
+        dpol.policy_id,
 
-        COUNT(DISTINCT claim_id) AS total_claims,
+        COUNT(DISTINCT fc.claim_id) AS total_claims,
 
         COUNT(DISTINCT CASE
-            WHEN LOWER(TRIM(claim_status)) = 'settled'
-            THEN claim_id
+            WHEN LOWER(TRIM(fc.claim_status)) = 'settled'
+            THEN fc.claim_id
         END) AS settled_claims,
 
         COUNT(DISTINCT CASE
-            WHEN LOWER(TRIM(claim_status)) = 'rejected'
-            THEN claim_id
+            WHEN LOWER(TRIM(fc.claim_status)) = 'rejected'
+            THEN fc.claim_id
         END) AS rejected_claims,
 
-        SUM(COALESCE(claim_amount, 0)) AS total_claim_amount,
-        SUM(COALESCE(approved_amount, 0)) AS total_approved_amount,
-        SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
+        SUM(COALESCE(fc.claim_amount, 0)) AS total_claim_amount,
+        SUM(COALESCE(fc.approved_amount, 0)) AS total_approved_amount,
+        SUM(COALESCE(fc.settlement_amount, 0)) AS total_settlement_amount
 
-    FROM ${catalog}.${silver_schema}.fact_claim
-    WHERE COALESCE(is_deleted, FALSE) = FALSE
-    GROUP BY policy_sk
+    FROM ${catalog}.${silver_schema}.fact_claim fc
+
+    INNER JOIN ${catalog}.${silver_schema}.dim_policy dpol
+        ON fc.policy_sk = dpol.policy_sk
+
+    WHERE COALESCE(fc.is_deleted, FALSE) = FALSE
+    GROUP BY dpol.policy_id
 ),
 
 product_metrics AS (
@@ -108,7 +113,7 @@ product_metrics AS (
     FROM policy_base pb
 
     LEFT JOIN claim_by_policy cb
-        ON pb.policy_sk = cb.policy_sk
+        ON pb.policy_id = cb.policy_id
 
     GROUP BY pb.product_id
 )
@@ -158,12 +163,18 @@ SELECT
     COALESCE(pm.total_settlement_amount, 0)
         AS total_settlement_amount,
 
-    -- Business ratios
+    -- Business ratios & underwriting margin
     ROUND(
         100.0 * COALESCE(pm.active_policies, 0)
         / NULLIF(pm.total_policies, 0),
         2
     ) AS active_policy_rate_pct,
+
+    ROUND(
+        100.0 * COALESCE(pm.cancelled_policies, 0)
+        / NULLIF(pm.total_policies, 0),
+        2
+    ) AS cancellation_rate_pct,
 
     ROUND(
         100.0 * COALESCE(pm.total_claims, 0)
@@ -179,13 +190,25 @@ SELECT
 
     ROUND(
         100.0 * COALESCE(pm.total_settlement_amount, 0)
+        / NULLIF(pm.total_premium_amount, 0),
+        2
+    ) AS settled_loss_ratio_pct,
+
+    ROUND(
+        100.0 * COALESCE(pm.total_settlement_amount, 0)
         / NULLIF(pm.total_claim_amount, 0),
         2
-    ) AS settlement_to_claim_amount_pct
+    ) AS settlement_to_claim_amount_pct,
+
+    ROUND(
+        COALESCE(pm.total_premium_amount, 0) - COALESCE(pm.total_settlement_amount, 0),
+        2
+    ) AS net_underwriting_margin
 
 FROM ${catalog}.${silver_schema}.dim_product dp
 
 LEFT JOIN product_metrics pm
     ON dp.product_id = pm.product_id
 
-WHERE dp.is_current = TRUE;
+WHERE dp.is_current = TRUE
+  AND dp.product_sk <> -1;

@@ -1,21 +1,37 @@
-
 CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_policy_performance_kpis AS
 
+WITH claim_by_policy AS (
+    SELECT
+        dp.policy_id,
+        COUNT(DISTINCT fc.claim_id) AS total_claims,
+        SUM(COALESCE(fc.claim_amount, 0)) AS total_claim_amount,
+        SUM(COALESCE(fc.settlement_amount, 0)) AS total_settlement_amount
+    FROM ${catalog}.${silver_schema}.fact_claim fc
+    INNER JOIN ${catalog}.${silver_schema}.dim_policy dp
+        ON fc.policy_sk = dp.policy_sk
+    WHERE COALESCE(fc.is_deleted, FALSE) = FALSE
+    GROUP BY dp.policy_id
+)
+
 SELECT
-    -- Product
-    p.product_sk,
+    -- Product (grouped by business key so SCD2 versions do not split metrics)
+    MAX(p.product_sk) AS product_sk,
+    dp.product_id,
     COALESCE(dp.product_name, 'Unknown') AS product_name,
     COALESCE(dp.product_type, 'Unknown') AS product_type,
+    COALESCE(dp.product_category, 'Unknown') AS product_category,
 
     -- Region
-    p.region_sk,
+    MAX(p.region_sk) AS region_sk,
+    dr.region_id,
     COALESCE(dr.region_name, 'Unknown') AS region_name,
     COALESCE(dr.state, 'Unknown') AS state,
     COALESCE(dr.city, 'Unknown') AS city,
     COALESCE(dr.zone, 'Unknown') AS zone,
 
     -- Agent
-    p.agent_sk,
+    MAX(p.agent_sk) AS agent_sk,
+    da.agent_id,
     COALESCE(da.agent_name, 'Unknown') AS agent_name,
     COALESCE(da.agent_code, 'Unknown') AS agent_code,
     COALESCE(da.agent_type, 'Unknown') AS agent_type,
@@ -69,7 +85,24 @@ SELECT
             WHEN UPPER(TRIM(p.payment_plan)) = 'FULL' THEN 1
             ELSE 0
         END
-    ) AS full_payment_policies
+    ) AS full_payment_policies,
+
+    -- Claims & loss ratio metrics
+    SUM(COALESCE(cb.total_claims, 0)) AS total_claims,
+    SUM(COALESCE(cb.total_claim_amount, 0)) AS total_claim_amount,
+    SUM(COALESCE(cb.total_settlement_amount, 0)) AS total_settlement_amount,
+
+    ROUND(
+        100.0 * SUM(COALESCE(cb.total_claim_amount, 0))
+        / NULLIF(SUM(COALESCE(p.total_premium_amount, 0)), 0),
+        2
+    ) AS claims_to_premium_ratio_pct,
+
+    ROUND(
+        100.0 * SUM(COALESCE(cb.total_settlement_amount, 0))
+        / NULLIF(SUM(COALESCE(p.total_premium_amount, 0)), 0),
+        2
+    ) AS settled_loss_ratio_pct
 
 FROM ${catalog}.${silver_schema}.fact_policy p
 
@@ -82,18 +115,22 @@ LEFT JOIN ${catalog}.${silver_schema}.dim_region dr
 LEFT JOIN ${catalog}.${silver_schema}.dim_agent da
     ON p.agent_sk = da.agent_sk
 
+LEFT JOIN claim_by_policy cb
+    ON p.policy_id = cb.policy_id
+
 GROUP BY
-    p.product_sk,
+    dp.product_id,
     dp.product_name,
     dp.product_type,
+    dp.product_category,
 
-    p.region_sk,
+    dr.region_id,
     dr.region_name,
     dr.state,
     dr.city,
     dr.zone,
 
-    p.agent_sk,
+    da.agent_id,
     da.agent_name,
     da.agent_code,
     da.agent_type,

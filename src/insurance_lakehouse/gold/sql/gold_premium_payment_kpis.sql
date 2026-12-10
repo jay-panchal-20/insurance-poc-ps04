@@ -1,4 +1,3 @@
-
 CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_premium_payment_kpis
 AS
 
@@ -97,7 +96,38 @@ payment_summary AS (
                      ) > 0
                 THEN 1 ELSE 0
             END
-        ) AS date_based_overdue_payments
+        ) AS date_based_overdue_payments,
+
+        SUM(
+            CASE
+                WHEN payment_date IS NOT NULL
+                 AND due_date IS NOT NULL
+                 AND payment_date <= due_date
+                 AND COALESCE(amount_paid, 0) >= COALESCE(amount_due, 0)
+                THEN 1 ELSE 0
+            END
+        ) AS on_time_payments,
+
+        SUM(
+            CASE
+                WHEN payment_date IS NOT NULL
+                 AND due_date IS NOT NULL
+                 AND payment_date > due_date
+                THEN 1 ELSE 0
+            END
+        ) AS late_payments,
+
+        ROUND(
+            AVG(
+                CASE
+                    WHEN payment_date IS NOT NULL
+                     AND due_date IS NOT NULL
+                     AND payment_date > due_date
+                    THEN DATEDIFF(payment_date, due_date)
+                END
+            ),
+            2
+        ) AS avg_late_payment_delay_days
 
     FROM payment_data
 
@@ -117,6 +147,12 @@ SELECT
         100.0 * total_outstanding_amount
         / NULLIF(total_amount_due, 0),
         2
-    ) AS outstanding_rate_pct
+    ) AS outstanding_rate_pct,
+
+    ROUND(
+        100.0 * on_time_payments
+        / NULLIF(on_time_payments + late_payments, 0),
+        2
+    ) AS on_time_payment_rate_pct
 
 FROM payment_summary;

@@ -1,4 +1,3 @@
-
 CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_agent_performance_kpis AS
 
 WITH policy_base AS (
@@ -6,7 +5,7 @@ WITH policy_base AS (
         p.policy_sk,
         p.policy_id,
         da.agent_id,
-        p.customer_sk,
+        dc.customer_id,
         p.policy_status,
         p.coverage_amount,
         p.total_premium_amount
@@ -14,29 +13,50 @@ WITH policy_base AS (
 
     INNER JOIN ${catalog}.${silver_schema}.dim_agent da
         ON p.agent_sk = da.agent_sk
+
+    LEFT JOIN ${catalog}.${silver_schema}.dim_customer dc
+        ON p.customer_sk = dc.customer_sk
+
+    WHERE da.agent_sk <> -1
 ),
 
 claim_by_policy AS (
     SELECT
-        policy_sk,
-        COUNT(DISTINCT claim_id) AS total_claims,
+        dp.policy_id,
+        COUNT(DISTINCT fc.claim_id) AS total_claims,
 
         COUNT(DISTINCT CASE
-            WHEN LOWER(TRIM(claim_status)) = 'settled'
-            THEN claim_id
+            WHEN LOWER(TRIM(fc.claim_status)) = 'settled'
+            THEN fc.claim_id
         END) AS settled_claims,
 
         COUNT(DISTINCT CASE
-            WHEN LOWER(TRIM(claim_status)) = 'rejected'
-            THEN claim_id
+            WHEN LOWER(TRIM(fc.claim_status)) = 'rejected'
+            THEN fc.claim_id
         END) AS rejected_claims,
 
-        SUM(COALESCE(claim_amount, 0)) AS total_claim_amount,
-        SUM(COALESCE(settlement_amount, 0)) AS total_settlement_amount
+        SUM(COALESCE(fc.claim_amount, 0)) AS total_claim_amount,
+        SUM(COALESCE(fc.settlement_amount, 0)) AS total_settlement_amount
 
-    FROM ${catalog}.${silver_schema}.fact_claim
-    WHERE COALESCE(is_deleted, FALSE) = FALSE
-    GROUP BY policy_sk
+    FROM ${catalog}.${silver_schema}.fact_claim fc
+
+    INNER JOIN ${catalog}.${silver_schema}.dim_policy dp
+        ON fc.policy_sk = dp.policy_sk
+
+    WHERE COALESCE(fc.is_deleted, FALSE) = FALSE
+    GROUP BY dp.policy_id
+),
+
+payment_by_policy AS (
+    SELECT
+        dp.policy_id,
+        SUM(COALESCE(fp.amount_due, 0)) AS total_amount_due,
+        SUM(COALESCE(fp.amount_paid, 0)) AS total_amount_paid
+    FROM ${catalog}.${silver_schema}.fact_premium_payment fp
+    INNER JOIN ${catalog}.${silver_schema}.dim_policy dp
+        ON fp.policy_sk = dp.policy_sk
+    WHERE COALESCE(fp.is_deleted, FALSE) = FALSE
+    GROUP BY dp.policy_id
 ),
 
 agent_metrics AS (
@@ -60,7 +80,7 @@ agent_metrics AS (
             THEN pb.policy_id
         END) AS cancelled_policies,
 
-        COUNT(DISTINCT pb.customer_sk) AS total_customers,
+        COUNT(DISTINCT pb.customer_id) AS total_customers,
 
         SUM(COALESCE(pb.total_premium_amount, 0))
             AS total_premium_amount,
@@ -84,12 +104,21 @@ agent_metrics AS (
             AS total_claim_amount,
 
         SUM(COALESCE(cb.total_settlement_amount, 0))
-            AS total_settlement_amount
+            AS total_settlement_amount,
+
+        SUM(COALESCE(pay.total_amount_due, 0))
+            AS total_amount_due,
+
+        SUM(COALESCE(pay.total_amount_paid, 0))
+            AS total_amount_paid
 
     FROM policy_base pb
 
     LEFT JOIN claim_by_policy cb
-        ON pb.policy_sk = cb.policy_sk
+        ON pb.policy_id = cb.policy_id
+
+    LEFT JOIN payment_by_policy pay
+        ON pb.policy_id = pay.policy_id
 
     GROUP BY pb.agent_id
 )
@@ -129,7 +158,7 @@ SELECT
     COALESCE(am.total_settlement_amount, 0)
         AS total_settlement_amount,
 
-    -- Performance ratios
+    -- Performance & quality ratios
     ROUND(
         100.0 * COALESCE(am.active_policies, 0)
         / NULLIF(am.total_policies, 0),
@@ -137,14 +166,54 @@ SELECT
     ) AS active_policy_rate_pct,
 
     ROUND(
+        100.0 * COALESCE(am.cancelled_policies, 0)
+        / NULLIF(am.total_policies, 0),
+        2
+    ) AS policy_cancellation_rate_pct,
+
+    ROUND(
+        100.0 * COALESCE(am.total_claims, 0)
+        / NULLIF(am.total_policies, 0),
+        2
+    ) AS claims_per_100_policies,
+
+    ROUND(
         100.0 * COALESCE(am.total_settlement_amount, 0)
         / NULLIF(am.total_claim_amount, 0),
         2
-    ) AS settlement_to_claim_amount_pct
+    ) AS settlement_to_claim_amount_pct,
+
+    ROUND(
+        100.0 * COALESCE(am.total_claim_amount, 0)
+        / NULLIF(am.total_premium_amount, 0),
+        2
+    ) AS claims_to_premium_ratio_pct,
+
+    ROUND(
+        100.0 * COALESCE(am.total_settlement_amount, 0)
+        / NULLIF(am.total_premium_amount, 0),
+        2
+    ) AS settled_loss_ratio_pct,
+
+    ROUND(
+        100.0 * COALESCE(am.total_amount_paid, 0)
+        / NULLIF(am.total_amount_due, 0),
+        2
+    ) AS premium_collection_rate_pct,
+
+    ROUND(
+        COALESCE(am.total_premium_amount, 0) - COALESCE(am.total_settlement_amount, 0),
+        2
+    ) AS net_underwriting_contribution,
+
+    DENSE_RANK() OVER (
+        ORDER BY COALESCE(am.total_premium_amount, 0) DESC
+    ) AS premium_volume_rank
 
 FROM ${catalog}.${silver_schema}.dim_agent da
 
 LEFT JOIN agent_metrics am
     ON da.agent_id = am.agent_id
 
-WHERE da.is_current = TRUE;
+WHERE da.is_current = TRUE
+  AND da.agent_sk <> -1;

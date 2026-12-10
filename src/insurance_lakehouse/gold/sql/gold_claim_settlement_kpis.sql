@@ -1,4 +1,3 @@
-
 CREATE OR REPLACE VIEW ${catalog}.${gold_schema}.gold_claim_settlement_kpis
 AS
 
@@ -57,30 +56,42 @@ settlement_summary AS (
         ) AS pending_claims,
 
         -- Financial metrics
-        COALESCE(
-            SUM(claim_amount),
-            0
-        ) AS total_claim_amount,
+        COALESCE(SUM(claim_amount), 0) AS total_claim_amount,
+        COALESCE(SUM(approved_amount), 0) AS total_approved_amount,
+        COALESCE(SUM(settlement_amount), 0) AS total_settlement_amount,
 
         COALESCE(
-            SUM(approved_amount),
-            0
-        ) AS total_approved_amount,
-
-        COALESCE(
-            SUM(settlement_amount),
-            0
-        ) AS total_settlement_amount,
-
-        -- Settlement-specific metrics
-        COALESCE(
-            AVG(
+            SUM(
                 CASE
-                    WHEN LOWER(TRIM(claim_status)) = 'settled'
-                    THEN settlement_amount
+                    WHEN LOWER(TRIM(claim_status)) IN ('reported', 'under investigation')
+                    THEN claim_amount
+                    ELSE 0
                 END
             ),
             0
+        ) AS pending_claim_exposure_amount,
+
+        ROUND(COALESCE(AVG(claim_amount), 0), 2) AS average_claim_amount,
+        ROUND(
+            COALESCE(
+                AVG(CASE WHEN COALESCE(approved_amount, 0) > 0 THEN approved_amount END),
+                0
+            ),
+            2
+        ) AS average_approved_amount,
+
+        -- Settlement-specific metrics
+        ROUND(
+            COALESCE(
+                AVG(
+                    CASE
+                        WHEN LOWER(TRIM(claim_status)) = 'settled'
+                        THEN settlement_amount
+                    END
+                ),
+                0
+            ),
+            2
         ) AS average_settlement_amount,
 
         SUM(
@@ -89,7 +100,15 @@ settlement_summary AS (
                      AND COALESCE(settlement_amount, 0) > 0
                 THEN 1 ELSE 0
             END
-        ) AS claims_with_settlement_amount
+        ) AS claims_with_settlement_amount,
+
+        SUM(
+            CASE
+                WHEN LOWER(TRIM(claim_status)) = 'approved'
+                     AND COALESCE(settlement_amount, 0) = 0
+                THEN 1 ELSE 0
+            END
+        ) AS approved_awaiting_payout_claims
 
     FROM active_claims
 
@@ -116,11 +135,25 @@ SELECT
         2
     ) AS approved_to_settled_rate_pct,
 
+    -- Approved amount compared with claimed amount
+    ROUND(
+        100.0 * total_approved_amount
+        / NULLIF(total_claim_amount, 0),
+        2
+    ) AS approved_to_claimed_rate_pct,
+
     -- Settlement amount compared with approved amount
     ROUND(
         100.0 * total_settlement_amount
         / NULLIF(total_approved_amount, 0),
         2
-    ) AS settlement_amount_rate_pct
+    ) AS settlement_amount_rate_pct,
+
+    -- Settlement amount compared with claimed amount
+    ROUND(
+        100.0 * total_settlement_amount
+        / NULLIF(total_claim_amount, 0),
+        2
+    ) AS settlement_to_claim_rate_pct
 
 FROM settlement_summary;
