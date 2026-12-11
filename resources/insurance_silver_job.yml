@@ -62,7 +62,7 @@ resources:
 
         - task_key: silver_premium_payment_cdc
           depends_on:
-            - task_key: silver_claim_cdc
+            - task_key: silver_policy_admin
           python_wheel_task:
             package_name: insurance_lakehouse
             entry_point: main
@@ -81,7 +81,7 @@ resources:
 
         - task_key: silver_telematics
           depends_on:
-            - task_key: silver_premium_payment_cdc
+            - task_key: silver_policy_admin
           python_wheel_task:
             package_name: insurance_lakehouse
             entry_point: main
@@ -101,6 +101,8 @@ resources:
         - task_key: silver_validation
           depends_on:
             - task_key: silver_telematics
+            - task_key : silver_premium_payment_cdc
+            - task_key : silver_claim_cdc
           python_wheel_task:
             package_name: insurance_lakehouse
             entry_point: main
