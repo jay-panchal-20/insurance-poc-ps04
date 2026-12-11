@@ -1,0 +1,125 @@
+resources:
+  jobs:
+    insurance_silver_job:
+      name: insurance-silver-job-${bundle.target}
+      max_concurrent_runs: 1
+
+      tasks:
+        - task_key: silver_vehicle
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_api
+          environment_key: default
+
+        - task_key: silver_policy_admin
+          depends_on:
+            - task_key: silver_vehicle
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_batch
+          environment_key: default
+
+        - task_key: silver_claim_cdc
+          depends_on:
+            - task_key: silver_policy_admin
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_claim_cdc
+          environment_key: default
+
+        - task_key: silver_premium_payment_cdc
+          depends_on:
+            - task_key: silver_claim_cdc
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_premium_payment_cdc
+          environment_key: default
+
+        - task_key: silver_telematics
+          depends_on:
+            - task_key: silver_premium_payment_cdc
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_streaming
+          environment_key: default
+
+        - task_key: silver_validation
+          depends_on:
+            - task_key: silver_telematics
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - silver_validation
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

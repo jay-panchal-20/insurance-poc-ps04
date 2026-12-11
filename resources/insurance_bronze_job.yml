@@ -1,0 +1,98 @@
+resources:
+  jobs:
+    insurance_bronze_job:
+      name: insurance-bronze-job-${bundle.target}
+      max_concurrent_runs: 1
+
+      tasks:
+        - task_key: bronze_policy_admin
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - batch
+          environment_key: default
+
+        - task_key: bronze_vehicle
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - api
+          environment_key: default
+
+        - task_key: bronze_claim_cdc
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - bronze_claim_cdc
+          environment_key: default
+
+        - task_key: bronze_premium_payment_cdc
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - bronze_premium_payment_cdc
+          environment_key: default
+
+        - task_key: bronze_telematics
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - telematics
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl

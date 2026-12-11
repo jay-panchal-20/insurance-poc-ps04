@@ -228,7 +228,12 @@ def process_cdc_table(
 # 6. CDC ORCHESTRATOR
 # ============================================================
 
-def run_cdc_processing(spark, config: dict):
+def run_cdc_processing(
+    spark,
+    config: dict,
+    source_tables: tuple[str, ...] | list[str] | None = None,
+):
+    """Process one or all configured CDC tables from Raw CDC to Bronze."""
 
     clock = StageClock()
     logger.info("CDC Bronze processing started")
@@ -241,32 +246,35 @@ def run_cdc_processing(spark, config: dict):
         )
 
     tables = cdc_config["tables"]
+    schema_builders = {
+        "dbo_claim": get_claim_schema,
+        "dbo_premiumpayment": get_payment_schema,
+    }
+    target_sources = (
+        tuple(source_tables)
+        if source_tables is not None
+        else ("dbo_claim", "dbo_premiumpayment")
+    )
 
-    # Claim CDC
-    if "dbo_claim" in tables:
+    processed_sources = []
+    for source_table in target_sources:
+        if source_table not in schema_builders:
+            raise ValueError(f"Unsupported CDC Bronze source table: {source_table}")
+        if source_table not in tables:
+            raise ValueError(f"CDC configuration missing target table for '{source_table}'.")
 
         process_cdc_table(
             spark=spark,
             source_config=cdc_config,
-            source_table="dbo_claim",
-            target_table=tables["dbo_claim"],
-            data_schema=get_claim_schema()
+            source_table=source_table,
+            target_table=tables[source_table],
+            data_schema=schema_builders[source_table](),
         )
-
-    # Premium Payment CDC
-    if "dbo_premiumpayment" in tables:
-
-        process_cdc_table(
-            spark=spark,
-            source_config=cdc_config,
-            source_table="dbo_premiumpayment",
-            target_table=tables["dbo_premiumpayment"],
-            data_schema=get_payment_schema()
-        )
+        processed_sources.append(source_table.upper())
 
     log_pipeline_summary(
         pipeline="BRONZE CDC",
         status="SUCCESS",
         duration_seconds=clock.elapsed,
-        details=["Sources: CLAIM, PREMIUM PAYMENT"],
+        details=[f"Sources: {', '.join(processed_sources)}"],
     )

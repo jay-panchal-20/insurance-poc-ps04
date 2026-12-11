@@ -78,9 +78,13 @@ def run_streaming_bronze_ingestion(spark, config: dict) -> None:
 
 # =========new=========================
 
-def run_cdc_bronze_ingestion(spark, config: dict) -> None:
+def run_cdc_bronze_ingestion(
+    spark,
+    config: dict,
+    source_table: str | None = None,
+) -> None:
     """
-    Orchestrate Raw-to-Bronze CDC processing.
+    Orchestrate Raw-to-Bronze CDC processing for all CDC tables or one table.
     """
 
     logger.info("CDC Bronze ingestion started")
@@ -88,9 +92,11 @@ def run_cdc_bronze_ingestion(spark, config: dict) -> None:
     if "cdc" not in config.get("sources", {}):
         raise ValueError("CDC configuration is missing.")
 
+    source_tables = (source_table,) if source_table else None
     run_cdc_processing(
         spark=spark,
-        config=config
+        config=config,
+        source_tables=source_tables,
     )
 
     logger.info("CDC Bronze ingestion completed")

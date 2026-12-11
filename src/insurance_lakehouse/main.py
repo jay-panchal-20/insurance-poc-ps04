@@ -41,11 +41,16 @@ from insurance_lakehouse.silver.silver_orchestrator import (
 )
 
 from insurance_lakehouse.silver.cdc.orchestrator import (
-    run_silver_cdc_processing
+    run_cdc_processing,
+    run_silver_cdc_processing,
 )
 
 from insurance_lakehouse.silver.streaming.telematics_processor import (
     run_silver_telematics_streaming
+)
+
+from insurance_lakehouse.silver.validation import (
+    run_silver_validation,
 )
 
 
@@ -100,7 +105,12 @@ def main():
             "raw_cdc",
             "raw_telematics",
             "cdc",
+            "bronze_claim_cdc",
+            "bronze_premium_payment_cdc",
             "telematics",
+            "silver_claim_cdc",
+            "silver_premium_payment_cdc",
+            "silver_validation",
             "gold",
         ],
         help="Process to execute"
@@ -234,6 +244,26 @@ def main():
                 config=config
             )
 
+        elif args.process == "bronze_claim_cdc":
+
+            logger.info("Executing Raw CDC to Bronze Claim processing")
+
+            run_cdc_bronze_ingestion(
+                spark=spark,
+                config=config,
+                source_table="dbo_claim",
+            )
+
+        elif args.process == "bronze_premium_payment_cdc":
+
+            logger.info("Executing Raw CDC to Bronze Premium Payment processing")
+
+            run_cdc_bronze_ingestion(
+                spark=spark,
+                config=config,
+                source_table="dbo_premiumpayment",
+            )
+
         elif args.process == "telematics":
 
             logger.info("Executing Raw Telematics to Bronze processing")
@@ -306,6 +336,30 @@ def main():
                 config=config,
             )
 
+        elif args.process == "silver_claim_cdc":
+
+            logger.info("Executing Silver Claim CDC Processing")
+
+            result = run_cdc_processing(
+                spark=spark,
+                config_name="claim_cdc",
+                config=config,
+            )
+
+            logger.info("Silver Claim CDC result: %s", result)
+
+        elif args.process == "silver_premium_payment_cdc":
+
+            logger.info("Executing Silver Premium Payment CDC Processing")
+
+            result = run_cdc_processing(
+                spark=spark,
+                config_name="premium_payment_cdc",
+                config=config,
+            )
+
+            logger.info("Silver Premium Payment CDC result: %s", result)
+
         elif args.process == "silver_streaming":
 
             logger.info(
@@ -316,6 +370,17 @@ def main():
                 spark=spark,
                 config=config,
             )
+
+        elif args.process == "silver_validation":
+
+            logger.info("Executing Silver Layer Validation")
+
+            result = run_silver_validation(
+                spark=spark,
+                config=config,
+            )
+
+            logger.info("Silver validation result: %s", result)
         elif args.process == "gold":
 
             logger.info("Executing Gold Layer Processing")

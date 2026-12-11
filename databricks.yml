@@ -8,11 +8,10 @@ artifacts:
     path: .
 
 include:
-  - resources/insurance_api_workflow.yml
-  - resources/insurance_batch_workflow.yml
-  - resources/insurance_cdc_workflow.yml
-  - resources/insurance_telematics_workflow.yml
-  - resources/insurance_gold_workflow.yml
+  - resources/insurance_raw_job.yml
+  - resources/insurance_bronze_job.yml
+  - resources/insurance_silver_job.yml
+  - resources/insurance_gold_job.yml
 
 variables:
   environment:

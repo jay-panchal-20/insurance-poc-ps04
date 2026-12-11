@@ -1,0 +1,47 @@
+resources:
+  jobs:
+    insurance_raw_job:
+      name: insurance-raw-job-${bundle.target}
+      max_concurrent_runs: 1
+
+      tasks:
+        - task_key: raw_cdc
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - raw_cdc
+          environment_key: default
+
+        - task_key: raw_telematics
+          python_wheel_task:
+            package_name: insurance_lakehouse
+            entry_point: main
+            parameters:
+              - --environment
+              - ${var.environment}
+              - --catalog
+              - ${var.catalog}
+              - --storage-account
+              - ${var.storage_account}
+              - --eventhub-secret-scope
+              - ${var.eventhub_secret_scope}
+              - --process
+              - raw_telematics
+          environment_key: default
+
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "4"
+            dependencies:
+              - ../dist/*.whl
